@@ -1,0 +1,369 @@
+"""Connectors: MCP servers, and each user's sign-in to them.
+
+There are two kinds. The operator lists shared ones in config.yaml. Users add their own by URL. The two kinds
+have separate OAuth apps, because only the operator's may reach private addresses or start local processes.
+"""
+
+import asyncio
+import base64
+import hashlib
+import json
+import logging
+import mimetypes
+import re
+from collections.abc import AsyncIterator, Callable
+from contextlib import asynccontextmanager
+from dataclasses import dataclass, field
+from typing import Any
+from urllib.parse import urlsplit
+
+import httpx2
+from mcp import Client, StdioServerParameters
+from mcp.client.oauth import (
+    AuthContext,
+    AuthorizationRequiredError,
+    FileOAuthStore,
+    OAuthApp,
+    OAuthError,
+    RegisteredClient,
+    ServerSettings,
+)
+from mcp.client.streamable_http import streamable_http_client
+from sqlalchemy import delete, select
+
+from .config import McpServerConfig, Settings
+from .db import ConnectorPreference, Database, UserConnector
+from .network import PublicOnlyTransport
+from .plugins.base import Tool, ToolContext, ToolError, ToolResult
+
+logger = logging.getLogger(__name__)
+CONNECT_SECONDS = 30
+
+
+@dataclass
+class Connector:
+    id: str
+    label: str
+    enabled: bool
+    url: str | None = None
+    config: McpServerConfig | None = None
+    """Set for the operator's connectors, and None for the user's own."""
+
+    @property
+    def shared(self) -> bool:
+        return self.config is not None
+
+    @property
+    def uses_oauth(self) -> bool:
+        return self.url is not None and not (self.config and self.config.headers)
+
+
+@dataclass
+class Notice:
+    connector_id: str
+    label: str
+    kind: str
+    """sign_in or error"""
+    message: str
+
+
+@dataclass
+class OpenConnectors:
+    tools: dict[str, Tool] = field(default_factory=dict)
+    notices: list[Notice] = field(default_factory=list)
+
+
+class ConnectorService:
+    def __init__(self, db: Database, settings: Settings) -> None:
+        self.db = db
+        self.settings = settings
+        self.servers = settings.app.mcp_servers
+        self.private_ok = settings.allow_private_user_connectors
+        store = FileOAuthStore(settings.data_dir / "oauth", encryption_key=settings.secret_key)
+        callback = f"{settings.base_url}/api/connectors/oauth/%s/{{issuer_hash}}/callback"
+        self.apps = {
+            "shared": OAuthApp(
+                "Hosted AI agent",
+                store=store,
+                redirect_uri=callback % "shared",
+                server_settings=self._shared_settings,
+            ),
+            "personal": OAuthApp(
+                "Hosted AI agent",
+                store=store,
+                redirect_uri=callback % "personal",
+                server_settings=self._personal_settings,
+                http_client_factory=None if self.private_ok else _public_client,
+            ),
+        }
+
+    async def _shared_settings(self, context: AuthContext) -> ServerSettings | None:
+        config = self.servers.get(context.account or "")
+        if config is None or config.url is None:
+            return None
+        oauth = config.oauth
+        return ServerSettings(
+            client=RegisteredClient(
+                issuer=oauth.issuer, client_id=oauth.client_id, client_secret=oauth.client_secret
+            )
+            if oauth
+            else None,
+            scopes=oauth.scopes if oauth else None,
+            allow_insecure_http=config.url.startswith("http://"),
+        )
+
+    async def _personal_settings(self, context: AuthContext) -> ServerSettings | None:
+        return ServerSettings(allow_insecure_http=True) if self.private_ok else None
+
+    # --- Managing connectors ---
+
+    async def list_for(self, user_id: str) -> list[Connector]:
+        async with self.db.session() as session:
+            own = list(await session.scalars(select(UserConnector).where(UserConnector.user_id == user_id)))
+            rows = await session.scalars(
+                select(ConnectorPreference).where(ConnectorPreference.user_id == user_id)
+            )
+            enabled = {row.connector_id: row.enabled for row in rows}
+        shared = [
+            Connector(name, c.label or name, enabled.get(name, c.enabled_by_default), c.url, c)
+            for name, c in self.servers.items()
+        ]
+        return shared + [Connector(c.id, c.label, enabled.get(c.id, True), c.url) for c in own]
+
+    async def get(self, user_id: str, connector_id: str) -> Connector | None:
+        return next((c for c in await self.list_for(user_id) if c.id == connector_id), None)
+
+    async def add(self, user_id: str, label: str, url: str) -> Connector:
+        parts = urlsplit(url)
+        schemes = ("http", "https") if self.private_ok else ("https",)
+        if parts.scheme not in schemes or not parts.hostname or "@" in parts.netloc or parts.fragment:
+            raise ValueError("Enter the server's full https:// address")
+        async with self.db.session.begin() as session:
+            row = UserConnector(user_id=user_id, label=label, url=url)
+            session.add(row)
+            await session.flush()
+            return Connector(row.id, row.label, True, row.url)
+
+    async def remove(self, user_id: str, connector: Connector) -> None:
+        await self.sign_out(user_id, connector)
+        async with self.db.session.begin() as session:
+            await session.execute(
+                delete(UserConnector).where(
+                    UserConnector.id == connector.id, UserConnector.user_id == user_id
+                )
+            )
+            await session.execute(
+                delete(ConnectorPreference).where(
+                    ConnectorPreference.user_id == user_id, ConnectorPreference.connector_id == connector.id
+                )
+            )
+
+    async def set_enabled(self, user_id: str, connector_id: str, enabled: bool) -> None:
+        async with self.db.session.begin() as session:
+            await session.merge(
+                ConnectorPreference(user_id=user_id, connector_id=connector_id, enabled=enabled)
+            )
+
+    # --- Signing in ---
+
+    def _auth(self, user_id: str, connector: Connector) -> Any:
+        app = self.apps["shared" if connector.shared else "personal"]
+        return app.auth(connector.url, user_id=user_id, account=connector.id)
+
+    async def status(self, user_id: str, connector: Connector) -> str:
+        """none (no sign-in stored or needed), signed_in or expired"""
+        if not connector.uses_oauth:
+            return "none"
+        state = (await self._auth(user_id, connector).status()).state
+        return {"authorized": "signed_in", "expired": "expired"}.get(state, "none")
+
+    async def start_sign_in(self, user_id: str, session_id: str, connector: Connector) -> str:
+        """Returns the address to send the user to."""
+        request = await self._auth(user_id, connector).start_authorization(session_id=session_id)
+        return request.url
+
+    async def finish_sign_in(self, kind: str, callback_url: str, user_id: str, session_id: str) -> str:
+        result = await self.apps[kind].finish_authorization(
+            callback_url, user_id=user_id, session_id=session_id
+        )
+        return result.account or ""
+
+    async def sign_out(self, user_id: str, connector: Connector) -> None:
+        if connector.uses_oauth:
+            await self._auth(user_id, connector).delete_tokens()
+
+    # --- Using connectors ---
+
+    @asynccontextmanager
+    async def open(self, user_id: str) -> AsyncIterator[OpenConnectors]:
+        """Connect to the user's enabled servers for one run. One that fails becomes a notice."""
+        connections = [
+            _Connection(c, lambda c=c: self._client(user_id, c))
+            for c in await self.list_for(user_id)
+            if c.enabled
+        ]
+        opened = OpenConnectors()
+        try:
+            await asyncio.gather(*(c.start() for c in connections))
+            for connection in connections:
+                if connection.notice:
+                    opened.notices.append(connection.notice)
+                opened.tools.update(connection.tools)
+            yield opened
+        finally:
+            await asyncio.gather(*(c.close() for c in connections))
+
+    @asynccontextmanager
+    async def _client(self, user_id: str, connector: Connector) -> AsyncIterator[Client]:
+        config = connector.config
+        if config and config.command:
+            parameters = StdioServerParameters(
+                command=config.command, args=config.args, env=config.env or None
+            )
+            async with Client(parameters) as client:
+                yield client
+            return
+        options: dict[str, Any] = {"timeout": httpx2.Timeout(30, read=300)}
+        if config and config.headers:
+            options["headers"] = config.headers
+        else:
+            options["auth"] = self._auth(user_id, connector)
+        if not connector.shared and not self.private_ok:
+            options["transport"] = PublicOnlyTransport()
+        async with httpx2.AsyncClient(**options) as http:
+            transport = streamable_http_client(
+                connector.url, http_client=http, keep_open_on_network_error=True
+            )
+            async with Client(transport) as client:
+                yield client
+
+
+def _public_client() -> httpx2.AsyncClient:
+    return httpx2.AsyncClient(transport=PublicOnlyTransport())
+
+
+class _Connection:
+    """Holds one MCP client open in its own task, because a client must close in the task that opened it."""
+
+    def __init__(self, connector: Connector, connect: Callable[[], Any]) -> None:
+        self.connector = connector
+        self.connect = connect
+        self.tools: dict[str, Tool] = {}
+        self.notice: Notice | None = None
+        self._ready = asyncio.Event()
+        self._stop = asyncio.Event()
+        self._task: asyncio.Task | None = None
+
+    async def start(self) -> None:
+        self._task = asyncio.create_task(self._hold())
+        try:
+            await asyncio.wait_for(self._ready.wait(), CONNECT_SECONDS)
+        except TimeoutError:
+            self.tools = {}
+            self._fail("error", "It took too long to answer.")
+            self._task.cancel()
+
+    async def close(self) -> None:
+        self._stop.set()
+        if self._task:
+            done, _ = await asyncio.wait([self._task], timeout=5)
+            if not done:
+                self._task.cancel()
+                await asyncio.wait([self._task], timeout=5)
+
+    async def _hold(self) -> None:
+        try:
+            async with self.connect() as client:
+                cursor = None
+                while True:
+                    page = await client.list_tools(cursor=cursor)
+                    for item in page.tools:
+                        name = tool_name(self.connector.id, self.connector.label, item.name)
+                        self.tools[name] = Tool(
+                            name=name,
+                            description=f"[{self.connector.label}] {item.description or item.name}",
+                            schema=item.input_schema,
+                            run=self._runner(client, item.name),
+                        )
+                    cursor = page.next_cursor
+                    if not cursor:
+                        break
+                self._ready.set()
+                await self._stop.wait()
+        except (Exception, BaseExceptionGroup) as exc:
+            if self._ready.is_set():
+                logger.info("Connector %s closed with %s", self.connector.id, type(exc).__name__)
+                return
+            self.tools = {}
+            if find_error(exc, AuthorizationRequiredError):
+                self._fail("sign_in", "Sign in to use it.")
+            else:
+                cause = find_error(exc, OAuthError) or find_error(exc, httpx2.HTTPError)
+                logger.warning("Connector %s failed: %r", self.connector.id, cause or exc)
+                self._fail("error", str(cause) if cause else "It could not be reached.")
+        finally:
+            self._ready.set()
+
+    def _fail(self, kind: str, message: str) -> None:
+        self.notice = Notice(self.connector.id, self.connector.label, kind, message)
+
+    def _runner(self, client: Client, name: str) -> Any:
+        async def run(context: ToolContext, arguments: dict[str, Any]) -> ToolResult:
+            try:
+                result = await client.call_tool(name, arguments)
+            except AuthorizationRequiredError:
+                raise ToolError(
+                    f"{self.connector.label} needs the user to sign in again, under Connectors."
+                ) from None
+            except Exception as exc:
+                raise ToolError(f"{self.connector.label} failed: {exc}") from exc
+            return await convert_result(context, result)
+
+        return run
+
+
+def tool_name(connector_id: str, label: str, name: str) -> str:
+    """Prefix with the connector, so that servers can't replace each other's tools or a plugin's."""
+    prefix = re.sub(r"[^a-z0-9]+", "-", label.lower()).strip("-")[:20] or "mcp"
+    clean = re.sub(r"[^a-zA-Z0-9_-]", "_", name)
+    # The digest keeps names apart when labels are the same, or cleaning and cutting make them the same.
+    digest = hashlib.sha256(f"{connector_id}/{name}".encode()).hexdigest()[:6]
+    return f"{prefix}_{digest}__{clean[:34]}"
+
+
+def find_error(error: BaseException, kind: type[Exception]) -> Any:
+    """Look inside exception groups and causes."""
+    if isinstance(error, kind):
+        return error
+    inner = list(error.exceptions) if isinstance(error, BaseExceptionGroup) else []
+    if error.__cause__:
+        inner.append(error.__cause__)
+    return next((found for e in inner if (found := find_error(e, kind))), None)
+
+
+async def convert_result(context: ToolContext, result: Any) -> ToolResult:
+    texts, files = [], []
+
+    async def save(name: str, data: str, mime: str | None) -> None:
+        extension = mimetypes.guess_extension(mime or "") or ".bin"
+        name = name if "." in name else f"{name}{extension}"
+        file = await context.save_file(name, base64.b64decode(data), mime)
+        files.append(file)
+        texts.append(f"[Saved file {file.name}, id {file.id}]")
+
+    for item in result.content:
+        if item.type == "text":
+            texts.append(item.text)
+        elif item.type in ("image", "audio"):
+            await save(item.type, item.data, item.mime_type)
+        elif item.type == "resource_link":
+            texts.append(f"[Resource {item.name}: {item.uri}]")
+        elif item.type == "resource":
+            if hasattr(item.resource, "text"):
+                texts.append(item.resource.text)
+            else:
+                name = urlsplit(str(item.resource.uri)).path.rpartition("/")[2] or "resource"
+                await save(name, item.resource.blob, item.resource.mime_type)
+    if not texts and result.structured_content is not None:
+        texts.append(json.dumps(result.structured_content, ensure_ascii=False))
+    return ToolResult("\n".join(texts), files=files, is_error=bool(result.is_error))

@@ -1,0 +1,121 @@
+"""Everything here talks over real HTTP on localhost, to small stand-ins for the outside services."""
+
+import asyncio
+import contextlib
+import json
+import socket
+from collections.abc import AsyncIterator
+from pathlib import Path
+
+import httpx2
+import pytest
+import uvicorn
+
+from hosted_agent.config import AppConfig, ModelConfig, Settings
+from hosted_agent.main import create_app
+
+from .fakes import FakeOpenAI
+
+
+def free_port() -> int:
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+@contextlib.asynccontextmanager
+async def serve(app, port: int) -> AsyncIterator[str]:
+    server = uvicorn.Server(
+        uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning", timeout_graceful_shutdown=2)
+    )
+    task = asyncio.create_task(server.serve())
+    while not server.started:
+        if task.done():
+            task.result()
+        await asyncio.sleep(0.01)
+    try:
+        yield f"http://127.0.0.1:{port}"
+    finally:
+        server.should_exit = True
+        await task
+
+
+class Agent:
+    """A signed-in browser."""
+
+    def __init__(self, http: httpx2.AsyncClient, app) -> None:
+        self.http = http
+        self.app = app
+
+    async def call(self, method: str, path: str, status: int = 200, **kwargs):
+        response = await self.http.request(method, path, **kwargs)
+        assert response.status_code == status, response.text
+        return (
+            response.json() if response.content and "json" in response.headers["content-type"] else response
+        )
+
+    async def new_chat(self, **body) -> str:
+        return (await self.call("POST", "/api/conversations", 201, json=body))["id"]
+
+    async def send(self, chat: str, text: str, files: tuple[str, ...] = ()) -> str:
+        body = {"text": text, "file_ids": list(files)}
+        return (await self.call("POST", f"/api/conversations/{chat}/messages", 202, json=body))["run_id"]
+
+    async def events(self, run: str, **headers) -> list[dict]:
+        events = []
+        async with self.http.stream("GET", f"/api/runs/{run}/events", headers=headers) as response:
+            assert response.status_code == 200
+            async for line in response.aiter_lines():
+                if line.startswith("data: "):
+                    events.append(json.loads(line[6:]))
+        return events
+
+    async def ask(self, chat: str, text: str, files: tuple[str, ...] = ()) -> list[dict]:
+        return await self.events(await self.send(chat, text, files))
+
+    async def upload(self, name: str, data: bytes) -> dict:
+        return await self.call("POST", "/api/files", 201, params={"filename": name}, content=data)
+
+
+@pytest.fixture
+async def model():
+    fake = FakeOpenAI()
+    async with serve(fake.app, free_port()) as url:
+        fake.url = url
+        yield fake
+
+
+@pytest.fixture
+def make_agent(tmp_path: Path, model: FakeOpenAI):
+    """Starts the service, and signs in as each email address."""
+
+    @contextlib.asynccontextmanager
+    async def start(*, app: dict | None = None, sign_in: bool = True, port: int | None = None, **settings):
+        port = port or free_port()
+        values = {
+            "secret_key": "k" * 40,
+            "base_url": f"http://127.0.0.1:{port}",
+            "dev_login_email": "rico@example.com" if sign_in else "",
+            "data_dir": tmp_path / "data",
+            "plugins_dir": tmp_path / "plugins",
+            "allow_private_user_connectors": True,
+            **settings,
+        }
+        config = Settings(_env_file=None, **values)
+        default = ModelConfig(
+            id="fake", provider="openai", model="fake", base_url=f"{model.url}/v1", vision=True
+        )
+        config.__dict__["app"] = AppConfig.model_validate({"models": [default], **(app or {})})
+        service = create_app(config)
+        async with serve(service, port) as url, httpx2.AsyncClient(base_url=url, timeout=20) as http:
+            if sign_in:
+                assert (await http.get("/auth/login")).status_code == 303
+            yield Agent(http, service)
+
+    return start
+
+
+@pytest.fixture
+async def agent(make_agent):
+    async with make_agent() as started:
+        yield started

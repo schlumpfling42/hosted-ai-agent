@@ -1,1 +1,91 @@
-# hosted-ai-agent
+# Hosted AI agent
+
+A self-hosted AI agent service built on FastAPI. People sign in with Google, chat with an agent, and give it
+files, plugins and connectors to work with.
+
+- **Sign-in:** Google, limited to the email addresses or domains that you allow. Login sessions can be listed and
+  revoked.
+- **Chats:** stored in a database. An answer keeps going if you close the tab, and is there when you return.
+- **Files:** uploads and generated files, with text extraction for PDF, Word, Excel, PowerPoint and text formats.
+- **Plugins:** a Python file in `plugins/`, or an installed package. Document generation (Word, PDF, Excel,
+  PowerPoint) is one.
+- **Connectors:** MCP servers, with an OAuth sign-in for each person. The operator can share some, and people can add
+  their own.
+- **Models:** Claude, and any OpenAI-compatible server such as Ollama or vLLM.
+
+## Run it
+
+You need Python 3.12 or later and [uv](https://docs.astral.sh/uv/).
+
+```
+uv sync
+cp .env.example .env                  # then fill it in
+cp config.example.yaml config.yaml    # then pick your models
+uv run --env-file .env uvicorn hosted_agent.main:create_app --factory
+```
+
+Open http://localhost:8000. To try it before setting up Google, put your address in `DEV_LOGIN_EMAIL`. That works
+only while `BASE_URL` is localhost.
+
+### Google sign-in
+
+In the [Google Cloud console](https://console.cloud.google.com/apis/credentials), create an OAuth client ID of the
+type "Web application" with the redirect URI `<BASE_URL>/auth/callback`. Put its ID and secret in `.env`, and list who
+may sign in under `ALLOWED_EMAILS` or `ALLOWED_DOMAINS`. While both are empty, nobody can.
+
+### Docker
+
+```
+docker compose up -d --build
+```
+
+`compose.yaml` keeps everything in the `agent-data` volume. It publishes port 8000 on the server itself only, so put
+a reverse proxy with HTTPS in front, and set `BASE_URL` to the public address. Google requires HTTPS for any address
+except localhost.
+
+## Write a plugin
+
+Copy [`examples/plugins/word_count.py`](examples/plugins/word_count.py) to `plugins/` and restart. A plugin is a class
+with methods marked `@tool`. Each takes a context, which can read and save files in the current chat, and a pydantic
+model that describes the arguments. Settings under `plugins: <name>:` in `config.yaml` arrive in `self.config`.
+
+Plugins run inside the service with all of its rights, so install only code that you trust.
+
+## Connectors
+
+Shared connectors go in `config.yaml`. See [`config.example.yaml`](config.example.yaml) for servers that use OAuth, a
+fixed token, or a local process. Anyone who is signed in can add more by URL, with these limits:
+
+- They must be public `https` addresses, so nobody can reach your private network through the service. Set
+  `ALLOW_PRIVATE_USER_CONNECTORS=true` to lift this if you trust everyone who can sign in.
+- They can't start processes or use the server's environment variables.
+
+Tokens are encrypted with `SECRET_KEY`. If you change it, everyone has to sign in to their connectors again.
+
+The agent calls tools without asking first, so connect only servers that you would let it use unattended.
+
+## How it fits together
+
+| File | Role |
+|---|---|
+| `main.py` | Puts the app together |
+| `auth.py` | Google sign-in and login sessions |
+| `api.py` | HTTP API for the web page |
+| `runs.py` | The agent loop, streaming, stopping |
+| `providers/` | One file for each kind of model API |
+| `connectors.py`, `network.py` | MCP servers, their OAuth, and the private-address check |
+| `files.py` | File storage and text extraction |
+| `plugins/` | The plugin interface, the loader, and the built-in plugins |
+
+Run exactly one server process, because runs in progress are held in memory. The database is SQLite by default. For
+PostgreSQL, install the `postgres` extra and set `DATABASE_URL=postgresql+asyncpg://...`.
+
+## Develop
+
+```
+uv run pytest
+uv run ruff check . && uv run ruff format --check .
+```
+
+After changing a table in `db.py`, run `uv run python scripts/new_migration.py "What changed"`. Migrations are applied
+when the service starts.

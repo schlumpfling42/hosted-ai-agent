@@ -1,0 +1,356 @@
+"""The HTTP API that the web page uses."""
+
+import json
+from typing import Annotated, Any
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi.responses import FileResponse, RedirectResponse, StreamingResponse
+from mcp.client.oauth import OAuthError, PreRegistrationRequiredError
+from pydantic import BaseModel, Field
+from sqlalchemy import delete, select
+
+from .auth import Identity, current
+from .connectors import Connector
+from .db import Conversation, Message, StoredFile, now
+from .files import FileTooLarge
+
+router = APIRouter(prefix="/api")
+Me = Annotated[Identity, Depends(current)]
+INLINE_TEXT = 20_000
+
+
+@router.get("/config")
+async def get_config(request: Request, me: Me) -> dict[str, Any]:
+    app = request.app.state.settings.app
+    return {
+        "models": [{"id": m.id, "label": m.label or m.id} for m in app.models],
+        "default_model": app.default_model,
+        "max_upload_mb": request.app.state.settings.max_upload_mb,
+        "plugins": [
+            {"name": p.name, "tools": [{"name": t.name, "description": t.description} for t in p.tools()]}
+            for p in request.app.state.plugins
+        ],
+    }
+
+
+# --- Conversations ---
+
+
+class NewConversation(BaseModel):
+    model_id: str | None = None
+
+
+class ConversationChange(BaseModel):
+    title: str | None = Field(default=None, min_length=1, max_length=200)
+    model_id: str | None = None
+
+
+class NewMessage(BaseModel):
+    text: str = Field(default="", max_length=400_000)
+    file_ids: list[str] = Field(default=[], max_length=20)
+
+
+def _summary(c: Conversation) -> dict[str, Any]:
+    return {"id": c.id, "title": c.title, "model_id": c.model_id, "updated_at": c.updated_at}
+
+
+def _check_model(request: Request, model_id: str) -> None:
+    if request.app.state.settings.app.model(model_id) is None:
+        raise HTTPException(422, "That model is not configured")
+
+
+async def _conversation(request: Request, me: Identity, conversation_id: str) -> Conversation:
+    async with request.app.state.db.session() as session:
+        found = await session.get(Conversation, conversation_id)
+    if found is None or found.user_id != me.user.id:
+        raise HTTPException(404, "Conversation not found")
+    return found
+
+
+@router.get("/conversations")
+async def list_conversations(request: Request, me: Me) -> list[dict[str, Any]]:
+    async with request.app.state.db.session() as session:
+        rows = await session.scalars(
+            select(Conversation)
+            .where(Conversation.user_id == me.user.id)
+            .order_by(Conversation.updated_at.desc())
+            .limit(500)
+        )
+        return [_summary(c) for c in rows]
+
+
+@router.post("/conversations", status_code=201)
+async def create_conversation(body: NewConversation, request: Request, me: Me) -> dict[str, Any]:
+    app = request.app.state.settings.app
+    model_id = body.model_id or app.default_model
+    _check_model(request, model_id)
+    async with request.app.state.db.session.begin() as session:
+        conversation = Conversation(user_id=me.user.id, model_id=model_id, system_prompt=app.system_prompt)
+        session.add(conversation)
+    return _summary(conversation)
+
+
+@router.get("/conversations/{conversation_id}")
+async def get_conversation(conversation_id: str, request: Request, me: Me) -> dict[str, Any]:
+    conversation = await _conversation(request, me, conversation_id)
+    # Read the run first. If it ends in between, its messages are already in the list.
+    run = request.app.state.runs.active.get(conversation_id)
+    async with request.app.state.db.session() as session:
+        rows = await session.scalars(
+            select(Message).where(Message.conversation_id == conversation_id).order_by(Message.seq)
+        )
+        messages = [
+            {"id": m.id, "role": m.role, "blocks": _visible(m.blocks), "created_at": m.created_at}
+            for m in rows
+        ]
+    return {**_summary(conversation), "messages": messages, "run_id": run.id if run else None}
+
+
+def _visible(blocks: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    shown = []
+    for block in blocks:
+        if block["type"] == "context":
+            continue
+        limit = {"file": 0, "tool_result": 2000}.get(block["type"])
+        shown.append(block if limit is None else {**block, "text": block["text"][:limit]})
+    return shown
+
+
+@router.patch("/conversations/{conversation_id}")
+async def change_conversation(
+    conversation_id: str, body: ConversationChange, request: Request, me: Me
+) -> dict[str, Any]:
+    await _conversation(request, me, conversation_id)
+    if body.model_id:
+        _check_model(request, body.model_id)
+    async with request.app.state.db.session.begin() as session:
+        conversation = await session.get(Conversation, conversation_id)
+        conversation.title = body.title or conversation.title
+        conversation.model_id = body.model_id or conversation.model_id
+    return _summary(conversation)
+
+
+@router.delete("/conversations/{conversation_id}", status_code=204)
+async def delete_conversation(conversation_id: str, request: Request, me: Me) -> None:
+    await _conversation(request, me, conversation_id)
+    if run := request.app.state.runs.active.get(conversation_id):
+        await request.app.state.runs.stop(run)
+    async with request.app.state.db.session.begin() as session:
+        await session.execute(delete(Conversation).where(Conversation.id == conversation_id))
+
+
+@router.post("/conversations/{conversation_id}/messages", status_code=202)
+async def send_message(conversation_id: str, body: NewMessage, request: Request, me: Me) -> dict[str, str]:
+    """Save the message and start a run. Follow it at /api/runs/{run_id}/events."""
+    state = request.app.state
+    if not body.text.strip() and not body.file_ids:
+        raise HTTPException(422, "Write a message or attach a file")
+    conversation = await _conversation(request, me, conversation_id)
+    model = state.settings.app.model(conversation.model_id)
+    if model is None:
+        raise HTTPException(409, "This chat's model is no longer configured. Pick another one.")
+
+    blocks: list[dict[str, Any]] = []
+    for file_id in dict.fromkeys(body.file_ids):
+        file = await state.files.get(me.user.id, file_id)
+        if file is None:
+            raise HTTPException(404, "An attached file no longer exists")
+        text = await state.files.text(file)
+        if len(text) > INLINE_TEXT:
+            text = f"{text[:INLINE_TEXT]}\n[Continues. Use read_file with offset {INLINE_TEXT} for the rest.]"
+        blocks.append(
+            {"type": "file", "file_id": file.id, "name": file.name, "mime": file.mime, "text": text}
+        )
+    if body.text.strip():
+        blocks.append({"type": "text", "text": body.text})
+    # Part of the message rather than the system prompt, so that earlier turns never change.
+    blocks.append({"type": "context", "text": f"[Sent {now():%A %Y-%m-%d %H:%M} UTC]"})
+
+    run = state.runs.reserve(me.user.id, conversation_id)
+    if run is None:
+        raise HTTPException(409, "The agent is still working on the last message")
+    try:
+        await state.files.link(conversation_id, body.file_ids)
+        message = await state.runs.add_message(conversation_id, "user", blocks)
+        if message.seq == 0:
+            async with state.db.session.begin() as session:
+                first = await session.get(Conversation, conversation_id)
+                first.title = (" ".join(body.text.split()) or blocks[0]["name"])[:80]
+        state.runs.start(run, model, conversation.system_prompt)
+    except BaseException:
+        state.runs.release(run)
+        raise
+    return {"run_id": run.id}
+
+
+# --- Runs ---
+
+
+def _run(request: Request, me: Identity, run_id: str) -> Any:
+    run = request.app.state.runs.runs.get(run_id)
+    if run is None or run.user_id != me.user.id:
+        raise HTTPException(404, "Run not found")
+    return run
+
+
+@router.get("/runs/{run_id}/events")
+async def run_events(run_id: str, request: Request, me: Me) -> StreamingResponse:
+    """Server-sent events. A browser that reconnects continues after the last event that it got."""
+    run = _run(request, me, run_id)
+    last = request.headers.get("last-event-id", "")
+
+    async def lines() -> Any:
+        async for item in run.follow(int(last) + 1 if last.isdigit() else 0):
+            if item is None:
+                yield ": still here\n\n"
+            else:
+                yield f"id: {item[0]}\ndata: {json.dumps(item[1])}\n\n"
+
+    headers = {"Cache-Control": "no-cache", "X-Accel-Buffering": "no"}
+    return StreamingResponse(lines(), media_type="text/event-stream", headers=headers)
+
+
+@router.post("/runs/{run_id}/stop", status_code=204)
+async def stop_run(run_id: str, request: Request, me: Me) -> None:
+    await request.app.state.runs.stop(_run(request, me, run_id))
+
+
+# --- Files ---
+
+
+def _file(f: StoredFile) -> dict[str, Any]:
+    return {
+        "id": f.id,
+        "name": f.name,
+        "mime": f.mime,
+        "size": f.size,
+        "origin": f.origin,
+        "created_at": f.created_at,
+    }
+
+
+@router.get("/files")
+async def list_files(request: Request, me: Me, conversation_id: str | None = None) -> list[dict[str, Any]]:
+    return [_file(f) for f in await request.app.state.files.list_for(me.user.id, conversation_id)]
+
+
+@router.post("/files", status_code=201)
+async def upload_file(
+    request: Request, me: Me, filename: Annotated[str, Query(min_length=1, max_length=500)]
+) -> dict[str, Any]:
+    """The request body is the file itself, so that the size limit applies while it arrives."""
+    try:
+        return _file(await request.app.state.files.save_stream(me.user.id, filename, request.stream()))
+    except FileTooLarge:
+        limit = request.app.state.settings.max_upload_mb
+        raise HTTPException(413, f"The file is over {limit} MB, or your storage is full") from None
+
+
+@router.get("/files/{file_id}/content")
+async def download_file(file_id: str, request: Request, me: Me) -> FileResponse:
+    file = await request.app.state.files.get(me.user.id, file_id)
+    if file is None:
+        raise HTTPException(404, "File not found")
+    # Always a download. Showing an uploaded or generated page here would let it act as the user.
+    return FileResponse(
+        request.app.state.files.path(file), media_type="application/octet-stream", filename=file.name
+    )
+
+
+@router.delete("/files/{file_id}", status_code=204)
+async def delete_file(file_id: str, request: Request, me: Me) -> None:
+    if not await request.app.state.files.delete(me.user.id, file_id):
+        raise HTTPException(404, "File not found")
+
+
+# --- Connectors ---
+
+
+class NewConnector(BaseModel):
+    label: str = Field(min_length=1, max_length=80)
+    url: str = Field(min_length=1, max_length=2000)
+
+
+class ConnectorChange(BaseModel):
+    enabled: bool
+
+
+async def _connector(request: Request, me: Identity, connector_id: str) -> Connector:
+    found = await request.app.state.connectors.get(me.user.id, connector_id)
+    if found is None:
+        raise HTTPException(404, "Connector not found")
+    return found
+
+
+@router.get("/connectors")
+async def list_connectors(request: Request, me: Me) -> list[dict[str, Any]]:
+    service = request.app.state.connectors
+    return [
+        {
+            "id": c.id,
+            "label": c.label,
+            "enabled": c.enabled,
+            "shared": c.shared,
+            "url": None if c.shared else c.url,
+            "uses_oauth": c.uses_oauth,
+            "status": await service.status(me.user.id, c),
+        }
+        for c in await service.list_for(me.user.id)
+    ]
+
+
+@router.post("/connectors", status_code=201)
+async def add_connector(body: NewConnector, request: Request, me: Me) -> dict[str, str]:
+    try:
+        return {"id": (await request.app.state.connectors.add(me.user.id, body.label, body.url)).id}
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from None
+
+
+@router.patch("/connectors/{connector_id}", status_code=204)
+async def change_connector(connector_id: str, body: ConnectorChange, request: Request, me: Me) -> None:
+    await _connector(request, me, connector_id)
+    await request.app.state.connectors.set_enabled(me.user.id, connector_id, body.enabled)
+
+
+@router.delete("/connectors/{connector_id}", status_code=204)
+async def remove_connector(connector_id: str, request: Request, me: Me) -> None:
+    connector = await _connector(request, me, connector_id)
+    if connector.shared:
+        raise HTTPException(403, "This connector is set up by the server's operator. You can switch it off.")
+    await request.app.state.connectors.remove(me.user.id, connector)
+
+
+@router.post("/connectors/{connector_id}/sign-in")
+async def sign_in_connector(connector_id: str, request: Request, me: Me) -> dict[str, str]:
+    connector = await _connector(request, me, connector_id)
+    if not connector.uses_oauth:
+        raise HTTPException(409, "This connector doesn't use a sign-in")
+    try:
+        return {"url": await request.app.state.connectors.start_sign_in(me.user.id, me.session_id, connector)}
+    except PreRegistrationRequiredError as exc:
+        raise HTTPException(
+            409,
+            f"{exc.issuer} only accepts registered apps. Register one there with the redirect address "
+            f"{exc.redirect_uri}, and add it to mcp_servers in config.yaml.",
+        ) from None
+    except OAuthError as exc:
+        raise HTTPException(502, f"Could not start the sign-in: {exc}") from None
+
+
+@router.post("/connectors/{connector_id}/sign-out", status_code=204)
+async def sign_out_connector(connector_id: str, request: Request, me: Me) -> None:
+    await request.app.state.connectors.sign_out(me.user.id, await _connector(request, me, connector_id))
+
+
+@router.get("/connectors/oauth/{kind}/{issuer}/callback")
+async def connector_callback(kind: str, issuer: str, request: Request, me: Me) -> RedirectResponse:
+    if kind not in request.app.state.connectors.apps:
+        raise HTTPException(404)
+    # Behind a proxy, the request's own scheme and host are not the ones that the browser used.
+    url = f"{request.app.state.settings.base_url}{request.url.path}?{request.url.query}"
+    try:
+        await request.app.state.connectors.finish_sign_in(kind, url, me.user.id, me.session_id)
+    except OAuthError:
+        return RedirectResponse("/?error=connector_failed#connectors", 303)
+    return RedirectResponse("/#connectors", 303)
