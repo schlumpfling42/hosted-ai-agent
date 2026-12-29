@@ -136,6 +136,16 @@
     resize: none;
     field-sizing: content;
   }
+  /* Writing and dictation tools on a computer draw a button on the top of the text cursor. Give it room. */
+  @media (hover: hover) and (pointer: fine) {
+    textarea {
+      padding-top: 1.1rem;
+      line-height: 1.9;
+    }
+    textarea::placeholder {
+      text-indent: 0.65rem;
+    }
+  }
   .row {
     display: flex;
     align-items: center;
