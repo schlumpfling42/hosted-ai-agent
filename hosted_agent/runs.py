@@ -4,6 +4,7 @@ import asyncio
 import contextlib
 import json
 import logging
+import time
 from collections.abc import AsyncIterator
 from dataclasses import asdict
 from typing import Any
@@ -19,11 +20,21 @@ from .db import Conversation, Database, Message, new_id, now
 from .files import ConversationFiles, FileService
 from .plugins.base import Tool, ToolError, ToolResult
 from .providers import create_provider
-from .providers.base import HistoryMessage, Provider, ProviderError, TextDelta, ThinkingDelta, ToolSpec, Turn
+from .providers.base import (
+    HistoryMessage,
+    Provider,
+    ProviderError,
+    TextDelta,
+    ThinkingDelta,
+    ToolDraft,
+    ToolSpec,
+    Turn,
+)
 
 logger = logging.getLogger(__name__)
 MAX_RESULT = 100_000
 KEEP_SECONDS = 600
+DRAFT_STEP = 100  # Characters between two progress events, because every event is kept in memory.
 
 
 class Run:
@@ -37,7 +48,7 @@ class Run:
         self._changed = asyncio.Event()
 
     def emit(self, type: str, **data: Any) -> None:
-        self.events.append({"type": type, **data})
+        self.events.append({"type": type, "at": round(time.time(), 2), **data})
         self._changed.set()
         self._changed = asyncio.Event()
 
@@ -178,6 +189,7 @@ class RunService:
 
             for _ in range(self.settings.max_steps):
                 turn: Turn | None = None
+                draft: ToolDraft | None = None
                 stream = provider.stream(system, history, specs, load_image)
                 async with contextlib.aclosing(stream):
                     async for item in stream:
@@ -186,6 +198,10 @@ class RunService:
                             run.emit("text", text=item.text)
                         elif isinstance(item, ThinkingDelta):
                             run.emit("thinking", text=item.text)
+                        elif isinstance(item, ToolDraft):
+                            if not draft or item.name != draft.name or item.size >= draft.size + DRAFT_STEP:
+                                draft = item
+                                run.emit("tool_draft", **asdict(item))
                         else:
                             turn = item
                 if turn.stop in ("max_tokens", "refusal"):

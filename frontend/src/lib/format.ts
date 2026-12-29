@@ -4,7 +4,61 @@ export const size = (n: number) =>
 export const when = (date: string) =>
   new Date(date).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
 
-/** Connector tools are named connector_1a2b3c__tool, so that two servers can offer the same tool. */
-export const toolName = (name: string) => name.replace(/_[0-9a-f]{6}__/, ": ").replaceAll("_", " ");
+export function duration(seconds: number) {
+  const s = Math.max(0, Math.round(seconds));
+  return s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${s % 60} s`;
+}
+
+export const isImage = (mime = "") => /^image\/(png|jpeg|gif|webp)$/.test(mime);
 
 export const downloadUrl = (id: string) => `/api/files/${id}/content`;
+
+/** Heads the chat list with Today, Yesterday and so on. */
+export function dayGroup(date: string, now = new Date()) {
+  const midnight = new Date(now).setHours(0, 0, 0, 0);
+  const days = Math.ceil((midnight - new Date(date).getTime()) / 86_400_000);
+  if (days <= 0) return "Today";
+  if (days === 1) return "Yesterday";
+  return days <= 7 ? "Last 7 days" : "Earlier";
+}
+
+/** "Chrome on Windows" instead of the browser's full signature. */
+export function browserName(agent: string) {
+  const browser = [
+    ["Edg", "Edge"],
+    ["OPR", "Opera"],
+    ["Firefox", "Firefox"],
+    ["Chrome", "Chrome"],
+    ["Safari", "Safari"],
+  ].find(([mark]) => agent.includes(mark));
+  const system = [
+    ["Windows", "Windows"],
+    ["Android", "Android"],
+    ["iPhone", "iPhone"],
+    ["iPad", "iPad"],
+    ["Mac OS", "Mac"],
+    ["Linux", "Linux"],
+  ].find(([mark]) => agent.includes(mark));
+  if (!browser) return agent || "Unknown browser";
+  return system ? `${browser[1]} on ${system[1]}` : browser[1];
+}
+
+// What the built-in tools do, while they run and after. Other tools are shown by their name.
+const TOOLS: Record<string, [string, string, string]> = {
+  create_document: ["Writing", "Wrote", "a document"],
+  create_spreadsheet: ["Building", "Built", "a spreadsheet"],
+  create_presentation: ["Designing", "Designed", "a presentation"],
+  read_file: ["Reading", "Read", "a file"],
+  list_files: ["Looking through", "Looked through", "the files"],
+};
+
+export function describeTool(name: string, input?: unknown, finished = false) {
+  const known = TOOLS[name];
+  // Connector tools are named connector_1a2b3c__tool, so that two servers can offer the same tool.
+  if (!known) {
+    const label = name.replace(/_[0-9a-f]{6}__/, ": ").replaceAll("_", " ");
+    return finished ? `Used ${label}` : `Using ${label}`;
+  }
+  const { filename } = (input ?? {}) as { filename?: unknown };
+  return `${known[finished ? 1 : 0]} ${typeof filename === "string" ? filename : known[2]}`;
+}

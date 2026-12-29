@@ -1,4 +1,4 @@
-<!-- One entry in the lists of files, connectors and sign-ins. -->
+<!-- What one entry in the lists of files, connectors and sign-ins shows. -->
 <script lang="ts">
   import type { Snippet } from "svelte";
 
@@ -6,27 +6,38 @@
   let { title, hint, before, children }: Props = $props();
 </script>
 
-<li>
+<div class="row">
   {@render before?.()}
-  <div>
-    {title}
+  <div class="what">
+    <strong>{title}</strong>
     <div class="hint">{hint}</div>
   </div>
-  {@render children?.()}
-</li>
+  <div class="actions">{@render children?.()}</div>
+</div>
 
 <style>
-  li {
+  .row {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 0.6rem;
-    padding: 0.6rem 0;
-    border-bottom: 1px solid var(--line);
+    gap: 0.6rem 0.9rem;
+    padding: 0.8rem 1rem;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 16px;
   }
-  li > div {
+  .what {
     flex: 1;
-    min-width: 10rem;
+    min-width: 9rem;
+    line-height: 1.4;
     overflow-wrap: anywhere;
+  }
+  strong {
+    font-weight: 600;
+  }
+  .actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
   }
 </style>

@@ -1,8 +1,11 @@
 <script lang="ts">
+  import { flip } from "svelte/animate";
+  import { slide } from "svelte/transition";
   import { invalidate } from "$app/navigation";
   import { api, type LoginSession } from "#lib/api.ts";
   import { app } from "#lib/app.svelte.ts";
-  import { when } from "#lib/format.ts";
+  import { browserName, when } from "#lib/format.ts";
+  import { quick, shuffle } from "#lib/motion.ts";
   import Panel from "#lib/Panel.svelte";
   import Row from "#lib/Row.svelte";
   import type { PageProps } from "./$types";
@@ -24,12 +27,14 @@
   <p>Signed in as {data.email}</p>
   <ul>
     {#each data.sessions as session (session.id)}
-      <Row
-        title={session.user_agent || "Unknown browser"}
-        hint={session.current ? "This browser" : `Last used ${when(session.last_seen_at)}`}
-      >
-        <button onclick={() => app.act(() => signOut(session))}>Sign out</button>
-      </Row>
+      <li transition:slide={quick()} animate:flip={shuffle()}>
+        <Row
+          title={browserName(session.user_agent)}
+          hint={session.current ? "This browser" : `Last used ${when(session.last_seen_at)}`}
+        >
+          <button onclick={() => app.act(() => signOut(session))}>Sign out</button>
+        </Row>
+      </li>
     {/each}
   </ul>
 </Panel>

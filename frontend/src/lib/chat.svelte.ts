@@ -1,52 +1,116 @@
-import { api, type Block, type Conversation, type RunEvent, type ToolCall, type ToolResult } from "./api.ts";
-import { app } from "./app.svelte.ts";
+import {
+  api,
+  type Block,
+  type ChatSummary,
+  type Conversation,
+  type RunEvent,
+  type ToolCall,
+  type ToolResult,
+} from "./api.ts";
+import { app, type Attachment } from "./app.svelte.ts";
+import { describeTool } from "./format.ts";
+
+/** Times are the server's clock in seconds. They are only known for runs that were followed live. */
+type Span = { from?: number; to?: number };
 
 export type Item =
   | { kind: "user"; blocks: Block[] }
   | { kind: "answer"; text: string }
-  | { kind: "call"; call: ToolCall; result?: ToolResult }
+  | ({ kind: "thought"; text: string } & Span)
+  | ({ kind: "call"; call: ToolCall; result?: ToolResult } & Span)
   | { kind: "notice"; text: string; signIn?: { id: string; label: string } }
   | { kind: "error"; text: string };
 
-/** One open chat: what it shows, and the run that it follows. */
+export type Mood = "idle" | "thinking" | "working" | "writing" | "happy";
+
+/** What the agent is doing right now. `since` is this browser's clock in milliseconds. */
+export type Activity = { mood: Mood; label: string; since: number; detail?: string };
+
+/** One chat: what it shows, and the run that it follows. A new chat has no id until its first message. */
 export class Chat {
-  readonly id: string;
+  id = $state<string | null>(null);
+  title = $state("New chat");
+  modelId = $state("");
   items = $state<Item[]>([]);
   runId = $state<string | null>(null);
-  thinking = $state(false);
+  activity = $state.raw<Activity | null>(null);
+  /** The agent has just finished an answer. */
+  finished = $state(false);
 
   #source: EventSource | null = null;
   #text = "";
   #frame = 0;
+  #skew = Infinity;
 
-  constructor(conversation: Conversation) {
-    this.id = conversation.id;
-    this.#show(conversation);
+  constructor(conversation?: Conversation) {
+    if (conversation) this.#show(conversation);
   }
 
-  #show({ messages, run_id }: Conversation) {
-    this.items = [];
+  get busy() {
+    return this.activity !== null;
+  }
+
+  #show({ id, title, model_id, messages, run_id }: Conversation) {
+    this.id = id;
+    this.title = title;
+    this.modelId = model_id;
+    const items: Item[] = [];
     // A run in progress replays its events from the start, so show only what came before it.
     const shown = run_id ? messages.slice(0, messages.findLastIndex((m) => m.role === "user") + 1) : messages;
     for (const { role, blocks } of shown) {
       if (role === "user") {
-        this.items.push({ kind: "user", blocks });
+        items.push({ kind: "user", blocks });
         continue;
       }
       for (const block of blocks) {
-        if (block.type === "text") this.items.push({ kind: "answer", text: block.text });
-        if (block.type === "tool_call") this.items.push({ kind: "call", call: block });
-        if (block.type === "tool_result") this.#finishCall(block);
+        if (block.type === "text") items.push({ kind: "answer", text: block.text });
+        if (block.type === "tool_call") items.push({ kind: "call", call: block });
+        if (block.type === "tool_result") finishCall(items, block);
       }
     }
+    this.items = items;
     if (run_id) this.#follow(run_id);
   }
 
-  async send(text: string, files: { id: string; name: string }[]) {
-    const { run_id } = await postMessage(this.id, text, files);
-    const attached = files.map((f): Block => ({ type: "file", file_id: f.id, name: f.name }));
-    this.items.push({ kind: "user", blocks: [...attached, { type: "text", text }] });
-    this.#follow(run_id);
+  /** Catches up with what happened while this chat was not on screen. */
+  async refresh() {
+    if (!this.id || this.busy) return;
+    const conversation = await api<Conversation>(`/api/conversations/${this.id}`);
+    if (!this.busy) this.#show(conversation);
+  }
+
+  /** Shows the message at once, and takes it back if it can't be sent. */
+  async send(text: string, files: Attachment[], onCreated: (id: string) => unknown) {
+    const attached = files.map((f): Block => ({ type: "file", file_id: f.id!, name: f.name, mime: f.mime }));
+    const blocks: Block[] = text.trim() ? [...attached, { type: "text", text }] : attached;
+    this.items.push({ kind: "user", blocks });
+    this.#act("thinking", "Sending");
+    let created: string | null = null;
+    try {
+      if (!this.id) {
+        const body = { model_id: this.modelId };
+        created = (await api<ChatSummary>("/api/conversations", { method: "POST", body })).id;
+      }
+      const id = this.id ?? created!;
+      const body = { text, file_ids: files.map((f) => f.id) };
+      const { run_id } = await api<{ run_id: string }>(`/api/conversations/${id}/messages`, {
+        method: "POST",
+        body,
+      });
+      this.id = id;
+      this.#follow(run_id);
+    } catch (error) {
+      this.items.pop();
+      this.activity = null;
+      if (created) await api(`/api/conversations/${created}`, { method: "DELETE" }).catch(() => {});
+      throw error;
+    }
+    if (created) {
+      this.title = (text.trim() || files[0].name).replace(/\s+/g, " ").slice(0, 80);
+      remember(this);
+      await onCreated(created);
+    }
+    await app.loadChats();
   }
 
   async stop() {
@@ -55,69 +119,115 @@ export class Chat {
 
   /** Stops following. The run itself goes on. */
   close = () => {
-    cancelAnimationFrame(this.#frame);
-    this.#frame = 0;
-    this.#text = "";
+    this.#draw(true);
     this.#source?.close();
     this.#source = null;
     this.runId = null;
-    this.thinking = false;
+    this.activity = null;
   };
 
   #follow(runId: string) {
     this.close();
     this.runId = runId;
+    this.finished = false;
+    this.#skew = Infinity;
+    this.#act("thinking", "Getting started");
     const source = (this.#source = new EventSource(`/api/runs/${runId}/events`));
     source.onmessage = ({ data }) => this.#handle(JSON.parse(data));
     source.onerror = () => {
       // The browser reconnects by itself, unless the server answered that the run is gone.
       if (source.readyState !== EventSource.CLOSED || this.#source !== source) return;
       this.close();
-      app.act(async () => this.#show(await api<Conversation>(`/api/conversations/${this.id}`)));
+      app.act(() => this.refresh());
     };
   }
 
+  #act(mood: Mood, label: string, at?: number) {
+    if (this.activity?.label === label) return;
+    this.activity = { mood, label, since: at ? at * 1000 + this.#skew : Date.now() };
+  }
+
   #handle(event: RunEvent) {
-    this.thinking = event.type === "thinking";
-    if (event.type === "thinking") return;
-    if (event.type === "text") {
-      this.#text += event.text;
-      // Drawing once per frame keeps long answers smooth.
-      this.#frame ||= requestAnimationFrame(this.#draw);
+    // The least delay seen so far tells how far the server's clock is from this one.
+    this.#skew = Math.min(this.#skew, Date.now() - event.at * 1000);
+    const { items } = this;
+
+    if (event.type === "thinking") {
+      this.#draw(true);
+      const last = items.at(-1);
+      if (last?.kind === "thought" && !last.to) last.text += event.text;
+      else items.push({ kind: "thought", text: event.text, from: event.at });
+      this.#act("thinking", "Thinking", event.at);
       return;
     }
-    this.#draw();
-    if (event.type === "tool_start") this.items.push({ kind: "call", call: event });
-    if (event.type === "tool_end") this.#finishCall(event);
+    const thought = items.at(-1);
+    if (thought?.kind === "thought" && !thought.to) thought.to = event.at;
+
+    if (event.type === "text") {
+      this.#text += event.text;
+      this.#frame ||= requestAnimationFrame(() => this.#draw());
+      this.#act("writing", "Writing", event.at);
+      return;
+    }
+    this.#draw(true);
+    if (event.type === "tool_draft") {
+      this.#act("working", describeTool(event.name), event.at);
+      const detail = event.size ? `${event.size.toLocaleString()} characters` : undefined;
+      this.activity = { ...this.activity!, detail };
+    }
+    if (event.type === "tool_start") {
+      items.push({ kind: "call", call: event, from: event.at });
+      this.#act("working", describeTool(event.name, event.input), event.at);
+    }
+    if (event.type === "tool_end") {
+      finishCall(items, event, event.at);
+      if (items.every((i) => i.kind !== "call" || i.result)) {
+        this.#act("thinking", "Looking at the result", event.at);
+      }
+    }
     if (event.type === "connector") {
       const signIn = event.kind === "sign_in" ? { id: event.connector_id, label: event.label } : undefined;
-      this.items.push({ kind: "notice", text: `${event.label} was left out. ${event.message}`, signIn });
+      items.push({ kind: "notice", text: `${event.label} was left out. ${event.message}`, signIn });
     }
     if (event.type === "done") {
-      if (event.error) this.items.push({ kind: "error", text: event.error });
-      if (event.status === "stopped") this.items.push({ kind: "notice", text: "Stopped." });
+      if (event.error) items.push({ kind: "error", text: event.error });
+      if (event.status === "stopped") items.push({ kind: "notice", text: "Stopped." });
       this.close();
+      this.finished = event.status === "done";
+      setTimeout(() => (this.finished = false), 2500);
       app.act(app.loadChats);
     }
   }
 
-  #draw = () => {
+  /** Lets text flow in evenly, a little in each frame, instead of in the bursts that it arrives in. */
+  #draw(all = false) {
     cancelAnimationFrame(this.#frame);
     this.#frame = 0;
     if (!this.#text) return;
+    let count = all ? this.#text.length : Math.ceil(this.#text.length / 8);
+    if (/[\uD800-\uDBFF]/.test(this.#text[count - 1])) count++;
+    const part = this.#text.slice(0, count);
+    this.#text = this.#text.slice(count);
     const last = this.items.at(-1);
-    if (last?.kind === "answer") last.text += this.#text;
-    else this.items.push({ kind: "answer", text: this.#text });
-    this.#text = "";
-  };
-
-  #finishCall(result: ToolResult) {
-    const item = this.items.findLast((i) => i.kind === "call" && i.call.id === result.id);
-    if (item?.kind === "call") item.result = result;
+    if (last?.kind === "answer") last.text += part;
+    else this.items.push({ kind: "answer", text: part });
+    if (this.#text) this.#frame = requestAnimationFrame(() => this.#draw());
   }
 }
 
-export function postMessage(chatId: string, text: string, files: { id: string }[]) {
-  const body = { text, file_ids: files.map((f) => f.id) };
-  return api<{ run_id: string }>(`/api/conversations/${chatId}/messages`, { method: "POST", body });
+function finishCall(items: Item[], result: ToolResult, at?: number) {
+  const item = items.findLast((i) => i.kind === "call" && i.call.id === result.id);
+  if (item?.kind !== "call") return;
+  item.result = result;
+  item.to = at;
+}
+
+// Chats that were opened before, so that going back to one is instant.
+const known = new Map<string, Chat>();
+
+export const recall = (id: string) => known.get(id);
+export const forget = (id: string) => known.delete(id);
+export function remember(chat: Chat) {
+  known.set(chat.id!, chat);
+  return chat;
 }

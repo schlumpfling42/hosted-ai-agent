@@ -1,6 +1,21 @@
-import { api, ApiError, type ChatSummary, type Config, type FileInfo } from "./api.ts";
+import { SvelteSet } from "svelte/reactivity";
+import { api, ApiError, upload, type ChatSummary, type Config, type StoredFile } from "./api.ts";
+import { isImage, downloadUrl } from "./format.ts";
 
-export type Attachment = { key: string; name: string; id?: string };
+export type Attachment = {
+  key: string;
+  name: string;
+  mime: string;
+  /** Set once the upload has finished. */
+  id?: string;
+  progress: number;
+  preview?: string;
+};
+
+/** Chrome offers this event when the app can be installed. */
+type InstallPrompt = Event & { prompt(): Promise<{ outcome: string }> };
+
+export type Theme = "auto" | "light" | "dark";
 
 /** What someone is about to send. It survives a visit to another page. */
 class Draft {
@@ -8,9 +23,16 @@ class Draft {
   files = $state<Attachment[]>([]);
   model = $state("");
 
-  attach(file: FileInfo) {
-    if (!this.files.some((f) => f.id === file.id))
-      this.files.push({ key: file.id, name: file.name, id: file.id });
+  attach({ id, name, mime }: StoredFile) {
+    if (this.files.some((f) => f.id === id)) return;
+    this.files.push({
+      key: id,
+      id,
+      name,
+      mime,
+      progress: 1,
+      preview: isImage(mime) ? downloadUrl(id) : undefined,
+    });
   }
 
   remove(key: string) {
@@ -20,12 +42,16 @@ class Draft {
   async upload(files: Iterable<File>) {
     const one = async (file: File) => {
       const key = Math.random().toString(36);
-      this.files.push({ key, name: file.name });
+      const preview = isImage(file.type) ? URL.createObjectURL(file) : undefined;
+      this.files.push({ key, name: file.name, mime: file.type, progress: 0, preview });
+      const entry = () => this.files.find((f) => f.key === key);
       try {
-        const path = `/api/files?filename=${encodeURIComponent(file.name)}`;
-        const { id } = await api<FileInfo>(path, { method: "POST", file });
-        const entry = this.files.find((f) => f.key === key);
-        if (entry) entry.id = id;
+        const { id, mime } = await upload(file, (progress) => {
+          const found = entry();
+          if (found) found.progress = progress;
+        });
+        const found = entry();
+        if (found) Object.assign(found, { id, mime, progress: 1 });
       } catch (error) {
         this.remove(key);
         app.fail(error, file.name);
@@ -37,11 +63,18 @@ class Draft {
 
 class App {
   config = $state.raw<Config | null>(null);
-  chats = $state.raw<ChatSummary[]>([]);
+  chats = $state<ChatSummary[]>([]);
+  /** Chats whose answer finished while another page was open. */
+  unread = new SvelteSet<string>();
   toast = $state("");
   signIn = $state.raw<{ label: string; url: string; host: string } | null>(null);
-  /** The page of the chat that was open last. */
+  theme = $state<Theme>("auto");
+  /** The server can't be reached. */
+  offline = $state(false);
+  installPrompt = $state.raw<InstallPrompt | null>(null);
+  /** The page of the chat that was open last, and whether it is on screen. */
   chatPath = $state("/");
+  chatVisible = $state(false);
 
   #drafts = new Map<string, Draft>();
   #timer: ReturnType<typeof setTimeout> | undefined;
@@ -73,8 +106,32 @@ class App {
   };
 
   loadChats = async () => {
-    this.chats = await api<ChatSummary[]>("/api/conversations");
+    const chats = await api<ChatSummary[]>("/api/conversations");
+    const working = new Set(this.chats.filter((c) => c.running).map((c) => c.id));
+    for (const { id, running } of chats) {
+      const open = this.chatVisible && this.chatPath === `/chat/${id}`;
+      if (working.has(id) && !running && !open) this.unread.add(id);
+    }
+    this.chats = chats;
   };
+
+  setTheme(theme: Theme) {
+    this.theme = theme;
+    document.documentElement.style.colorScheme = theme === "auto" ? "" : theme;
+    localStorage.setItem("theme", theme);
+    this.paintFrame();
+  }
+
+  /** Gives the phone's status bar the colour of the page. */
+  paintFrame = () => {
+    const { backgroundColor } = getComputedStyle(document.body);
+    document.querySelector('meta[name="theme-color"]')?.setAttribute("content", backgroundColor);
+  };
+
+  async install() {
+    const result = await this.installPrompt?.prompt();
+    if (result) this.installPrompt = null; // Works once.
+  }
 
   /** Shows a link instead of redirecting, so that people see where they are about to sign in. */
   async startSignIn(connector: { id: string; label: string }) {

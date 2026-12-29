@@ -1,22 +1,40 @@
 <script lang="ts">
+  import { slide } from "svelte/transition";
   import type { ToolCall, ToolResult } from "./api.ts";
-  import { downloadUrl, size, toolName } from "./format.ts";
+  import { describeTool, downloadUrl, duration, size } from "./format.ts";
+  import Icon from "./Icon.svelte";
+  import { quick } from "./motion.ts";
 
-  let { call, result }: { call: ToolCall; result?: ToolResult } = $props();
-  const outcome = $derived(!result ? "…" : result.is_error ? "(failed)" : "✓");
+  type Props = { call: ToolCall; result?: ToolResult; from?: number; to?: number; running: boolean };
+  let { call, result, from, to, running }: Props = $props();
+  let open = $state(false);
+  const status = $derived(result ? (result.is_error ? "failed" : "done") : running ? "running" : "open");
+  const seconds = $derived(from && to ? to - from : 0);
 </script>
 
 <div>
-  <details>
-    <summary class={{ error: result?.is_error }}>{toolName(call.name)} {outcome}</summary>
-    <pre>{JSON.stringify(call.input, null, 2)}</pre>
-    {#if result}<pre>{result.text}</pre>{/if}
-  </details>
+  <button class="ghost line" aria-expanded={open} onclick={() => (open = !open)}>
+    <span class={["status", status]}>
+      {#if status === "done"}<Icon name="check" size={13} />{/if}
+      {#if status === "failed"}<Icon name="close" size={13} />{/if}
+    </span>
+    {describeTool(call.name, call.input, status === "done")}
+    {#if status === "failed"}<span class="error">didn't work</span>{/if}
+    {#if seconds >= 1}<span class="time">{duration(seconds)}</span>{/if}
+  </button>
+  {#if open}
+    <div class="details" transition:slide={quick()}>
+      <pre>{JSON.stringify(call.input, null, 2)}</pre>
+      {#if result}<pre>{result.text}</pre>{/if}
+    </div>
+  {/if}
   {#if result?.files?.length}
     <div class="files">
       {#each result.files as file (file.id)}
-        <a class="button" href={downloadUrl(file.id)} download={file.name}>
-          ⬇ {file.name} ({size(file.size)})
+        <a class="file" href={downloadUrl(file.id)} download={file.name}>
+          <span class="kind">{file.name.split(".").pop()?.slice(0, 4)}</span>
+          <span class="name">{file.name}<small>{size(file.size)}</small></span>
+          <Icon name="download" />
         </a>
       {/each}
     </div>
@@ -24,14 +42,29 @@
 </div>
 
 <style>
-  details {
-    color: var(--muted);
-    font-size: 0.9rem;
+  .status {
+    display: grid;
+    place-content: center;
+    width: 1.25rem;
+    height: 1.25rem;
+    border-radius: 50%;
+    color: var(--accent);
+    background: color-mix(in srgb, var(--accent) 16%, transparent);
   }
-  summary {
-    cursor: pointer;
+  .running {
+    background: none;
+    border: 2px solid var(--line);
+    border-top-color: var(--warm);
+    animation: spin 0.8s linear infinite;
   }
-  pre {
+  .failed {
+    color: var(--bad);
+    background: color-mix(in srgb, var(--bad) 16%, transparent);
+  }
+  .time {
+    opacity: 0.7;
+  }
+  .details pre {
     white-space: pre-wrap;
     overflow-wrap: anywhere;
     max-height: 18rem;
@@ -40,10 +73,64 @@
   .files {
     display: flex;
     flex-wrap: wrap;
-    gap: 0.5rem;
-    margin-top: 0.6rem;
+    gap: 0.6rem;
+    margin-top: 0.5rem;
   }
-  .button {
+  .file {
+    display: flex;
+    align-items: center;
+    gap: 0.8rem;
+    min-width: min(19rem, 100%);
+    max-width: 100%;
+    padding: 0.7rem 0.9rem 0.7rem 0.7rem;
+    color: inherit;
+    text-decoration: none;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    transition:
+      transform 0.2s,
+      border-color 0.2s,
+      box-shadow 0.2s;
+    animation: pop 0.45s cubic-bezier(0.2, 1.5, 0.4, 1);
+  }
+  .file:hover {
+    transform: translateY(-2px);
+    border-color: var(--accent);
+    box-shadow: var(--shadow);
+  }
+  .kind {
+    display: grid;
+    place-content: center;
+    width: 2.6rem;
+    height: 2.6rem;
+    border-radius: 9px;
+    font-size: 0.75rem;
+    font-weight: 700;
+    color: var(--on-accent);
+    background: var(--accent);
+  }
+  .name {
+    flex: 1;
+    min-width: 0;
     overflow-wrap: anywhere;
+    font-weight: 600;
+    line-height: 1.3;
+  }
+  small {
+    display: block;
+    font-weight: 400;
+    color: var(--muted);
+  }
+  @keyframes spin {
+    to {
+      transform: rotate(1turn);
+    }
+  }
+  @keyframes pop {
+    from {
+      opacity: 0;
+      transform: scale(0.9);
+    }
   }
 </style>

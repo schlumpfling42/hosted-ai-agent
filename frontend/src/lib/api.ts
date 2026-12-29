@@ -1,26 +1,36 @@
 export type FileInfo = { id: string; name: string; size: number };
-export type StoredFile = FileInfo & { origin: string; created_at: string };
+export type StoredFile = FileInfo & { mime: string; origin: string; created_at: string };
 
 export type ToolCall = { id: string; name: string; input: unknown };
 export type ToolResult = { id: string; text: string; is_error: boolean; files?: FileInfo[] };
 export type Block =
   | { type: "text"; text: string }
-  | { type: "file"; file_id: string; name: string }
+  | { type: "file"; file_id: string; name: string; mime: string }
   | ({ type: "tool_call" } & ToolCall)
   | ({ type: "tool_result" } & ToolResult);
 
-export type ChatSummary = { id: string; title: string; model_id: string };
+export type ChatSummary = {
+  id: string;
+  title: string;
+  model_id: string;
+  updated_at: string;
+  /** The agent is working on an answer right now. */
+  running: boolean;
+};
 export type Conversation = ChatSummary & {
   messages: { id: string; role: "user" | "assistant" | "tool"; blocks: Block[] }[];
   run_id: string | null;
 };
 
-export type RunEvent =
+/** `at` is the server's clock in seconds. */
+export type RunEvent = { at: number } & (
   | { type: "text" | "thinking"; text: string }
+  | { type: "tool_draft"; name: string; size: number }
   | ({ type: "tool_start" } & ToolCall)
   | ({ type: "tool_end" } & ToolResult)
   | { type: "connector"; connector_id: string; label: string; kind: "sign_in" | "error"; message: string }
-  | { type: "done"; status: "done" | "stopped" | "error"; error: string | null };
+  | { type: "done"; status: "done" | "stopped" | "error"; error: string | null }
+);
 
 export type Connector = {
   id: string;
@@ -44,18 +54,36 @@ export class ApiError extends Error {
   }
 }
 
-type Options = { method?: string; body?: unknown; file?: File };
+type Options = { method?: string; body?: unknown };
 
-export async function api<T = void>(path: string, { method = "GET", body, file }: Options = {}): Promise<T> {
+const failure = (status: number, detail: unknown) =>
+  new ApiError(status, typeof detail === "string" ? detail : `The request failed (${status})`);
+
+export async function api<T = void>(path: string, { method = "GET", body }: Options = {}): Promise<T> {
   const response = await fetch(path, {
     method,
     headers: body ? { "Content-Type": "application/json" } : {},
-    body: file ?? (body ? JSON.stringify(body) : undefined),
+    body: body ? JSON.stringify(body) : undefined,
   });
   if (!response.ok) {
     const { detail } = await response.json().catch(() => ({ detail: null }));
-    const message = typeof detail === "string" ? detail : `The request failed (${response.status})`;
-    throw new ApiError(response.status, message);
+    throw failure(response.status, detail);
   }
   return response.status === 204 ? (undefined as T) : response.json();
+}
+
+/** Uploads a file. `fetch` can't report progress, so this uses the older API. */
+export function upload(file: File, onprogress: (done: number) => void): Promise<StoredFile> {
+  return new Promise((resolve, reject) => {
+    const request = new XMLHttpRequest();
+    request.open("POST", `/api/files?filename=${encodeURIComponent(file.name)}`);
+    request.responseType = "json";
+    request.upload.onprogress = (event) => onprogress(event.loaded / (event.total || 1));
+    request.onerror = () => reject(new Error("The upload was interrupted"));
+    request.onload = () =>
+      request.status < 300
+        ? resolve(request.response)
+        : reject(failure(request.status, request.response?.detail));
+    request.send(file);
+  });
 }

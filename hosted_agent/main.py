@@ -39,8 +39,9 @@ def security_headers(static: Path) -> dict[str, str]:
     return {
         "Content-Security-Policy": f"default-src 'none'; {scripts}; style-src 'self'; "
         # SvelteKit hides its screen reader announcements with a style attribute.
-        "style-src-attr 'unsafe-inline'; img-src 'self'; "
-        "connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
+        "style-src-attr 'unsafe-inline'; img-src 'self' blob:; font-src 'self'; "
+        "connect-src 'self'; manifest-src 'self'; worker-src 'self'; form-action 'self'; "
+        "frame-ancestors 'none'; base-uri 'none'",
         "X-Content-Type-Options": "nosniff",
         "Referrer-Policy": "no-referrer",
     }

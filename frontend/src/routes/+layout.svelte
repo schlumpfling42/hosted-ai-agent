@@ -1,13 +1,56 @@
 <script lang="ts">
+  import "@fontsource-variable/bricolage-grotesque";
+  import "@fontsource-variable/instrument-sans";
   import "../app.css";
-  import { afterNavigate } from "$app/navigation";
+  import { fade, fly } from "svelte/transition";
+  import { afterNavigate, onNavigate } from "$app/navigation";
   import { page } from "$app/state";
+  import { prefersReducedMotion } from "svelte/motion";
   import { app } from "#lib/app.svelte.ts";
+  import Bot from "#lib/Bot.svelte";
+  import Icon from "#lib/Icon.svelte";
+  import { quick, rise } from "#lib/motion.ts";
+  import Sidebar from "#lib/Sidebar.svelte";
   import type { LayoutProps } from "./$types";
 
   let { children }: LayoutProps = $props();
   let open = $state(false);
   afterNavigate(() => (open = false));
+
+  const isChat = (url?: URL) => url?.pathname === "/" || url?.pathname.startsWith("/chat/");
+  onNavigate(({ from, to }) => {
+    // Chats have their own transitions.
+    if (!document.startViewTransition || prefersReducedMotion.current) return;
+    if (isChat(from?.url) && isChat(to?.url)) return;
+    return new Promise<void>((resolve) => {
+      document.startViewTransition(async () => {
+        resolve();
+        await new Promise((done) => setTimeout(done));
+      });
+    });
+  });
+
+  $effect(() => {
+    app.paintFrame();
+    const scheme = matchMedia("(prefers-color-scheme: dark)");
+    scheme.addEventListener("change", app.paintFrame);
+    return () => scheme.removeEventListener("change", app.paintFrame);
+  });
+
+  // The chat list follows what happens elsewhere: other tabs, other devices, answers in the background.
+  const working = $derived(app.chats.some((c) => c.running));
+  $effect(() => {
+    if (!app.config) return;
+    const refresh = () => {
+      if (document.visibilityState === "visible") app.loadChats().catch(() => {});
+    };
+    const timer = setInterval(refresh, working ? 2500 : 30_000);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", refresh);
+    };
+  });
 
   const ERRORS: Record<string, string> = {
     not_allowed: "That Google account isn't allowed to use this service.",
@@ -15,34 +58,41 @@
     connector_failed: "The connector sign-in didn't finish. Please try again.",
   };
   const error = $derived(ERRORS[page.url.searchParams.get("error") ?? ""]);
-  const current = (path: string) => (page.url.pathname === path ? "page" : undefined);
 </script>
 
-{#if !app.config}
-  <main class="welcome">
-    <h1>Agent</h1>
+<svelte:window
+  onbeforeinstallprompt={(event: Event) => {
+    event.preventDefault();
+    app.installPrompt = event as typeof app.installPrompt;
+  }}
+  ononline={() => app.offline && location.reload()}
+/>
+
+{#if app.offline}
+  <main class="sign-in">
+    <Bot size={120} mood="thinking" />
+    <h1>I can't reach the server.</h1>
+    <p class="hint">Check your connection. Your chats are safe on the server.</p>
+    <button class="primary" onclick={() => location.reload()}>Try again</button>
+  </main>
+{:else if !app.config}
+  <main class="sign-in">
+    <Bot size={120} follow />
+    <h1>Hi, I'm your agent.</h1>
     {#if error}<p class="error" role="alert">{error}</p>{/if}
     <a class="button primary" href="/auth/login" data-sveltekit-reload>Sign in with Google</a>
   </main>
 {:else}
   <div class="app">
-    <nav class={{ open }} aria-label="Main">
-      <a class="button primary" href="/">New chat</a>
-      <ul class="chats">
-        {#each app.chats as chat (chat.id)}
-          <li>
-            <a class="button" href="/chat/{chat.id}" aria-current={current(`/chat/${chat.id}`)}>
-              {chat.title}
-            </a>
-          </li>
-        {/each}
-      </ul>
-      <a class="button" href="/files" aria-current={current("/files")}>Files</a>
-      <a class="button" href="/connectors" aria-current={current("/connectors")}>Connectors</a>
-      <a class="button" href="/account" aria-current={current("/account")}>Account</a>
-    </nav>
-    <main>
-      <button class="toggle" aria-expanded={open} onclick={() => (open = !open)}>☰ Menu</button>
+    <nav class={{ open }} aria-label="Main"><Sidebar /></nav>
+    {#if open}
+      <button class="scrim" aria-label="Close menu" onclick={() => (open = false)} transition:fade={quick()}
+      ></button>
+    {/if}
+    <main class={{ working }}>
+      <button class="ghost icon toggle" aria-label="Menu" aria-expanded={open} onclick={() => (open = !open)}>
+        <Icon name="menu" />
+      </button>
       {#if error}<p class="banner error" role="alert">{error}</p>{/if}
       {@render children()}
     </main>
@@ -62,120 +112,164 @@
   </dialog>
 {/if}
 
-{#if app.toast}<div class="toast" role="alert">{app.toast}</div>{/if}
+{#if app.toast}<div class="toast" role="alert" transition:fly={rise(20)}>{app.toast}</div>{/if}
 
 <style>
-  .welcome {
+  .sign-in {
     min-height: 100dvh;
     display: grid;
     place-content: center;
-    justify-items: start;
+    justify-items: center;
+    gap: 1.2rem;
     padding: 2rem;
+    text-align: center;
   }
-  .welcome h1 {
-    margin: 0 0 1rem;
-    font-size: 2.2rem;
+  .sign-in h1 {
+    margin: 0;
+    font-size: clamp(2.2rem, 8vw, 3.6rem);
+    line-height: 1.1;
+    letter-spacing: -0.03em;
   }
-  .welcome .error {
+  .sign-in .hint {
+    margin: 0;
+  }
+  .sign-in .error {
     max-width: 30rem;
-    margin-top: 0;
+    margin: 0;
   }
 
   .app {
     display: grid;
-    grid-template-columns: 17rem minmax(0, 1fr);
+    grid-template-columns: 18rem minmax(0, 1fr);
     height: 100dvh;
+    overflow: clip; /* Unlike hidden, nothing can scroll it by accident. */
   }
   nav {
     display: flex;
     flex-direction: column;
-    gap: 0.4rem;
+    gap: 0.15rem;
     min-height: 0;
-    padding: 0.75rem;
-    background: var(--side);
-    border-right: 1px solid var(--line);
+    padding: calc(0.9rem + env(safe-area-inset-top)) 0.9rem calc(0.9rem + env(safe-area-inset-bottom));
+    background: var(--sunken);
   }
-  nav .button:not(.primary) {
-    background: none;
-    border-color: transparent;
-  }
-  nav .button[aria-current]:not(.primary) {
-    background: var(--card);
-    border-color: var(--line);
-  }
-  .chats {
-    flex: 1;
-    overflow-y: auto;
-    list-style: none;
-    margin: 0.4rem 0;
-    padding: 0;
-  }
-  .chats .button {
-    display: block;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  main {
+  main:not(.sign-in) {
+    view-transition-name: main;
+    position: relative;
+    isolation: isolate;
     display: flex;
     flex-direction: column;
     min-width: 0;
     min-height: 0;
+    overflow: clip;
   }
-  .toggle {
+  /* A soft light behind the page. It wakes up while the agent works. */
+  main::before {
+    content: "";
+    position: absolute;
+    inset: -30%;
+    z-index: -1;
+    background:
+      radial-gradient(38% 32% at 30% 24%, color-mix(in srgb, var(--accent) 22%, transparent), transparent),
+      radial-gradient(34% 30% at 74% 30%, color-mix(in srgb, var(--warm) 15%, transparent), transparent);
+    opacity: 0.45;
+    transition: opacity 1.2s;
+    animation: drift 26s ease-in-out infinite alternate;
+  }
+  main.working::before {
+    opacity: 1;
+  }
+  @keyframes drift {
+    to {
+      transform: translate(6%, 5%) rotate(9deg);
+    }
+  }
+  .toggle,
+  .scrim {
     display: none;
   }
   .banner {
     margin: 0;
-    padding: 0.6rem 1rem;
-    border-bottom: 1px solid var(--line);
+    padding: 0.8rem 1.25rem 0;
   }
 
   dialog {
     width: min(30rem, calc(100vw - 2rem));
-    background: var(--bg);
-    color: var(--text);
+    padding: 1.5rem;
+    background: var(--surface);
+    color: var(--ink);
     border: 1px solid var(--line);
-    border-radius: 12px;
-    padding: 1.25rem;
+    border-radius: 20px;
+    box-shadow: var(--shadow);
+    animation: arrive 0.25s cubic-bezier(0.2, 0.9, 0.3, 1.2);
+  }
+  @keyframes arrive {
+    from {
+      opacity: 0;
+      transform: translateY(14px) scale(0.97);
+    }
   }
   dialog::backdrop {
     background: rgb(0 0 0 / 0.45);
   }
   dialog h2 {
     margin: 0;
-    font-size: 1.15rem;
+    font-size: 1.3rem;
   }
   .toast {
     position: fixed;
-    bottom: 6rem;
-    left: 50%;
-    transform: translateX(-50%);
-    z-index: 5;
-    max-width: calc(100vw - 2rem);
-    padding: 0.6rem 1rem;
-    border-radius: 8px;
-    background: var(--text);
+    inset: auto 1rem 7.5rem;
+    z-index: 20;
+    width: fit-content;
+    max-width: 36rem;
+    margin: 0 auto;
+    padding: 0.7rem 1.2rem;
+    border-radius: 14px;
+    background: var(--ink);
     color: var(--bg);
   }
 
-  @media (max-width: 720px) {
+  @media (max-width: 760px) {
     .app {
       grid-template-columns: minmax(0, 1fr);
     }
     .toggle {
-      display: block;
-      align-self: start;
-      margin: 0.6rem 1rem 0;
+      display: grid;
+      position: absolute;
+      top: 0.55rem;
+      left: 0.6rem;
+      z-index: 2;
+    }
+    /* Leaves room for the menu button. */
+    main > :global(header) {
+      padding-left: 3.9rem;
     }
     nav {
-      display: none;
       position: fixed;
-      inset: 3.6rem 25% 0 0;
-      z-index: 3;
+      inset: 0 auto 0 0;
+      z-index: 9;
+      width: min(19rem, 84vw);
+      visibility: hidden;
+      transform: translateX(-100%);
+      transition:
+        transform 0.28s cubic-bezier(0.2, 0.8, 0.3, 1),
+        visibility 0.28s;
     }
     nav.open {
-      display: flex;
+      visibility: visible;
+      transform: none;
+      box-shadow: var(--shadow);
+    }
+    .scrim {
+      display: block;
+      position: fixed;
+      inset: 0;
+      z-index: 8;
+      border: 0;
+      border-radius: 0;
+      background: rgb(0 0 0 / 0.4);
+    }
+    .scrim:active {
+      transform: none;
     }
   }
 </style>

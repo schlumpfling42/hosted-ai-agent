@@ -18,6 +18,10 @@ export default defineConfig({
       }),
     }),
   ],
+  build: {
+    assetsInlineLimit: 0, // The content security policy allows no data: fonts.
+    cssTarget: ["chrome123", "firefox120", "safari17.5"], // These know light-dark(), so it isn't replaced.
+  },
   server: { port: 5173, strictPort: true, proxy: { "/api": backend, "/auth": backend } },
   test: { include: ["src/**/*.test.ts"] },
 });

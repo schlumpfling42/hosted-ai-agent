@@ -1,21 +1,32 @@
 <script lang="ts">
+  import { flip } from "svelte/animate";
+  import { scale } from "svelte/transition";
   import { app } from "./app.svelte.ts";
+  import Icon from "./Icon.svelte";
+  import { quick, shuffle } from "./motion.ts";
 
   type Props = {
     draft: ReturnType<typeof app.draft>;
     running: boolean;
-    send: () => Promise<void>;
+    send: () => void;
     stop: () => unknown;
+    setModel: () => unknown;
   };
-  let { draft, running, send, stop }: Props = $props();
+  let { draft, running, send, stop, setModel }: Props = $props();
   let picker: HTMLInputElement;
-  let sending = $state(false);
+  let area: HTMLTextAreaElement;
 
-  async function submit() {
-    if (running || sending || (!draft.text.trim() && !draft.files.length)) return;
-    sending = true;
-    await app.act(send);
-    sending = false;
+  const uploading = $derived(draft.files.some((f) => !f.id));
+  const ready = $derived(!uploading && (draft.text.trim() !== "" || draft.files.length > 0));
+  const models = $derived(app.config?.models ?? []);
+
+  export function focus() {
+    area.focus();
+    area.setSelectionRange(area.value.length, area.value.length);
+  }
+
+  function submit() {
+    if (!running && ready) send();
   }
 
   function onkeydown(event: KeyboardEvent) {
@@ -43,63 +54,187 @@
     submit();
   }}
 >
-  {#if draft.files.length}
-    <ul>
-      {#each draft.files as file (file.key)}
-        <li>
-          <button type="button" aria-label="Remove {file.name}" onclick={() => draft.remove(file.key)}>
-            {file.name}
-            {file.id ? "✕" : "…"}
-          </button>
-        </li>
-      {/each}
-    </ul>
-  {/if}
-  <div class="row">
-    <button type="button" onclick={() => picker.click()}>Attach</button>
-    <input type="file" multiple hidden bind:this={picker} onchange={onpick} />
+  <div class={["card", { running }]}>
+    {#if draft.files.length}
+      <ul>
+        {#each draft.files as file (file.key)}
+          <li transition:scale={quick()} animate:flip={shuffle()}>
+            {#if file.preview}<img src={file.preview} alt="" />{:else}<Icon name="file" />{/if}
+            <span>{file.name}</span>
+            <button
+              type="button"
+              class="ghost icon"
+              aria-label="Remove {file.name}"
+              onclick={() => draft.remove(file.key)}
+            >
+              <Icon name="close" size={15} />
+            </button>
+            {#if !file.id}<progress value={file.progress} aria-label="Upload of {file.name}"></progress>{/if}
+          </li>
+        {/each}
+      </ul>
+    {/if}
     <textarea
       rows="1"
       placeholder="Message the agent"
       aria-label="Message"
+      bind:this={area}
       bind:value={draft.text}
       {onkeydown}
       {onpaste}></textarea>
-    {#if running}
-      <button type="button" onclick={() => app.act(stop)}>Stop</button>
-    {:else}
-      <button class="primary" disabled={sending}>Send</button>
-    {/if}
+    <div class="row">
+      <button type="button" class="ghost icon" aria-label="Attach files" onclick={() => picker.click()}>
+        <Icon name="clip" />
+      </button>
+      <input type="file" multiple hidden bind:this={picker} onchange={onpick} />
+      {#if models.length > 1}
+        <select class="ghost" aria-label="Model" bind:value={draft.model} onchange={() => app.act(setModel)}>
+          {#each models as model (model.id)}<option value={model.id}>{model.label}</option>{/each}
+        </select>
+      {:else}
+        <span class="hint">{models[0]?.label}</span>
+      {/if}
+      {#if running}
+        <button type="button" class="go stop" aria-label="Stop" onclick={() => app.act(stop)}><i></i></button>
+      {:else}
+        <button class="go" aria-label="Send" disabled={!ready}><Icon name="up" /></button>
+      {/if}
+    </div>
   </div>
 </form>
 
 <style>
   form {
-    padding: 0.75rem 1rem;
-    border-top: 1px solid var(--line);
+    padding: 0 1.25rem max(1rem, env(safe-area-inset-bottom));
   }
-  ul,
-  .row {
-    display: flex;
-    gap: 0.5rem;
-    max-width: 46rem;
+  .card {
+    max-width: 48rem;
     margin: 0 auto;
+    padding: 0.6rem;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 22px;
+    box-shadow: var(--shadow);
+    transition:
+      border-color 0.2s,
+      box-shadow 0.2s;
   }
-  ul {
-    flex-wrap: wrap;
-    list-style: none;
-    padding: 0 0 0.5rem;
-  }
-  .row {
-    align-items: end;
+  .card:focus-within {
+    border-color: var(--accent);
+    box-shadow:
+      var(--shadow),
+      0 0 0 4px color-mix(in srgb, var(--accent) 14%, transparent);
   }
   textarea {
-    flex: 1;
-    min-width: 0;
-    min-height: 2.4rem;
+    display: block;
+    width: 100%;
     max-height: 40dvh;
-    padding: 0.45rem 0.7rem;
+    padding: 0.35rem 0.6rem 0.6rem;
+    border: 0;
+    outline: none;
+    background: none;
     resize: none;
     field-sizing: content;
+  }
+  .row {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+  }
+  .row .hint,
+  select {
+    margin-right: auto;
+    min-width: 0;
+    font-size: 0.9rem;
+    text-overflow: ellipsis;
+  }
+  option {
+    background: var(--surface);
+  }
+  .go {
+    display: grid;
+    place-content: center;
+    width: 2.5rem;
+    height: 2.5rem;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    color: var(--on-accent);
+    background: var(--accent);
+    transition:
+      transform 0.2s cubic-bezier(0.2, 1.8, 0.4, 1),
+      background 0.2s,
+      opacity 0.2s;
+  }
+  .go:not(:disabled):hover {
+    transform: scale(1.08);
+  }
+  .go:disabled {
+    transform: scale(0.88);
+    opacity: 0.35;
+  }
+  .stop {
+    background: var(--warm);
+  }
+  .stop i {
+    width: 0.8rem;
+    height: 0.8rem;
+    border-radius: 3px;
+    background: var(--on-accent);
+  }
+  ul {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    margin: 0;
+    padding: 0.2rem 0.2rem 0.6rem;
+    list-style: none;
+  }
+  li {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    max-width: 16rem;
+    padding: 0.3rem 0.3rem 0.3rem 0.6rem;
+    overflow: hidden;
+    font-size: 0.9rem;
+    border-radius: 11px;
+    background: var(--sunken);
+  }
+  li span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  li img {
+    width: 2rem;
+    height: 2rem;
+    margin-left: -0.3rem;
+    border-radius: 7px;
+    object-fit: cover;
+  }
+  li .icon {
+    width: 1.8rem;
+    min-height: 1.8rem;
+  }
+  progress {
+    position: absolute;
+    inset: auto 0 0;
+    width: 100%;
+    height: 3px;
+    appearance: none;
+    border: 0;
+    background: none;
+  }
+  progress::-webkit-progress-bar {
+    background: none;
+  }
+  progress::-webkit-progress-value {
+    background: var(--accent);
+    transition: width 0.2s;
+  }
+  progress::-moz-progress-bar {
+    background: var(--accent);
   }
 </style>

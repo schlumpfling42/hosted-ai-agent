@@ -24,7 +24,7 @@ async def test_chat_is_streamed_and_stored(agent, model):
     chat = await agent.new_chat()
     events = await agent.ask(chat, "Hi there")
     assert "".join(e["text"] for e in events if e["type"] == "text") == "Hello Rico"
-    assert events[-1] == {"type": "done", "status": "done", "error": None}
+    assert events[-1] | {"at": 0} == {"type": "done", "at": 0, "status": "done", "error": None}
 
     stored = await agent.call("GET", f"/api/conversations/{chat}")
     assert stored["title"] == "Hi there"
@@ -47,6 +47,7 @@ async def test_tools_run_and_generated_files_download(agent, model):
     ]
     chat = await agent.new_chat()
     events = await agent.ask(chat, "Make files")
+    assert next(e for e in events if e["type"] == "tool_draft")["name"] == "create_spreadsheet"
     files = {f["name"]: f for e in events if e["type"] == "tool_end" for f in e["files"]}
     assert set(files) == {"costs.xlsx", "letter.pdf"}
 
@@ -143,6 +144,7 @@ async def test_stopping_during_a_tool_leaves_a_usable_chat(make_agent, model, tm
         run = await agent.send(chat, "wait")
         while "tool_start" not in kinds(agent.app.state.runs.runs[run].events):
             await asyncio.sleep(0.01)
+        assert [c["running"] for c in await agent.call("GET", "/api/conversations")] == [True]
         await agent.call("POST", f"/api/runs/{run}/stop", 204)
         await agent.ask(chat, "and now?")
         roles = [m["role"] for m in model.requests[-1]["messages"]]

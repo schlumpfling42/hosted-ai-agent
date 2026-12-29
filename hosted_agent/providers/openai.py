@@ -14,6 +14,7 @@ from .base import (
     ProviderError,
     TextDelta,
     ThinkingDelta,
+    ToolDraft,
     ToolSpec,
     Turn,
     file_text,
@@ -31,7 +32,7 @@ class OpenAIProvider:
 
     async def stream(
         self, system: str, history: list[HistoryMessage], tools: list[ToolSpec], load_image: LoadImage
-    ) -> AsyncIterator[TextDelta | ThinkingDelta | Turn]:
+    ) -> AsyncIterator[TextDelta | ThinkingDelta | ToolDraft | Turn]:
         history = trim_history(history, self.config.context_tokens)
         params: dict[str, Any] = {
             "model": self.config.model,
@@ -75,6 +76,7 @@ class OpenAIProvider:
                     if part.function:
                         call["name"] += part.function.name or ""
                         call["arguments"] += part.function.arguments or ""
+                    yield ToolDraft(call["name"], len(call["arguments"]))
         except openai.AuthenticationError as exc:
             raise ProviderError("The model server rejected the configured API key.") from exc
         except openai.RateLimitError as exc:

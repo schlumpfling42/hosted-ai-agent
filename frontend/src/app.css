@@ -1,14 +1,19 @@
 :root {
   color-scheme: light dark;
-  --bg: light-dark(#fbfbfa, #17191c);
-  --side: light-dark(#f0f1ef, #101214);
-  --card: light-dark(#ffffff, #212429);
-  --text: light-dark(#1d2125, #e6e8ea);
-  --muted: light-dark(#626a72, #9aa3ab);
-  --line: light-dark(#d9dcd8, #33383e);
-  --accent: light-dark(#0b6b57, #4cc2a5);
-  --on-accent: light-dark(#ffffff, #0c1f1a);
+  --display: "Bricolage Grotesque Variable", system-ui, sans-serif;
+  --body: "Instrument Sans Variable", system-ui, sans-serif;
+  --bg: light-dark(#f1f5f2, #0b1210);
+  --surface: light-dark(#ffffff, #15201c);
+  --sunken: light-dark(#e8eeea, #0f1916);
+  --ink: light-dark(#10201a, #e3efe9);
+  --muted: light-dark(#566961, #8fa69c);
+  --line: light-dark(#d2ddd6, #26352f);
+  --accent: light-dark(#0a7a60, #4fdcb2);
+  --on-accent: light-dark(#ffffff, #06231a);
+  --bubble: light-dark(#cfeade, #1b4437);
+  --warm: light-dark(#d9572a, #ff9464);
   --bad: light-dark(#b3261e, #ff9a90);
+  --shadow: 0 8px 28px light-dark(rgb(16 50 38 / 0.1), rgb(0 0 0 / 0.4));
 }
 
 * {
@@ -17,13 +22,15 @@
 body {
   margin: 0;
   background: var(--bg);
-  color: var(--text);
-  font:
-    16px/1.55 system-ui,
-    sans-serif;
+  color: var(--ink);
+  font: 16px/1.6 var(--body);
 }
 #root {
   display: contents;
+}
+h1,
+h2 {
+  font-family: var(--display);
 }
 a {
   color: var(--accent);
@@ -40,25 +47,31 @@ textarea,
 .button {
   font: inherit;
   color: inherit;
-  background: var(--card);
+  background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: 7px;
+  border-radius: 11px;
 }
 button,
 select,
 .button {
   display: inline-block;
-  min-height: 2.4rem;
-  padding: 0.4rem 0.75rem;
+  min-height: 2.5rem;
+  padding: 0.4rem 0.9rem;
   cursor: pointer;
   text-decoration: none;
+  transition:
+    border-color 0.15s,
+    background 0.15s,
+    transform 0.1s;
 }
 button:hover,
 .button:hover {
   border-color: var(--accent);
 }
+:is(button, .button):active {
+  transform: scale(0.97);
+}
 button:disabled {
-  opacity: 0.6;
   cursor: default;
 }
 .primary {
@@ -66,25 +79,88 @@ button:disabled {
   border-color: var(--accent);
   color: var(--on-accent);
 }
+.primary:hover {
+  background: color-mix(in srgb, var(--accent) 88%, var(--ink));
+}
+.ghost {
+  background: none;
+  border-color: transparent;
+}
+.ghost:hover {
+  border-color: transparent;
+  background: color-mix(in srgb, var(--ink) 8%, transparent);
+}
+.icon {
+  display: grid;
+  place-content: center;
+  width: 2.5rem;
+  padding: 0;
+}
+/* A quiet line in a chat that opens to show more. */
+.line.ghost {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  min-height: 2rem;
+  margin-left: -0.5rem;
+  padding: 0.1rem 0.5rem;
+  text-align: left;
+  color: var(--muted);
+  font-size: 0.92rem;
+}
+.line.ghost > svg {
+  transition: transform 0.2s;
+}
+.line.ghost[aria-expanded="true"] > svg {
+  transform: rotate(90deg);
+}
 
 pre {
-  margin: 0.8rem 0;
-  padding: 0.7rem;
+  margin: 0.6rem 0;
+  padding: 0.8rem 0.9rem;
   overflow-x: auto;
-  background: var(--side);
+  background: var(--sunken);
   border: 1px solid var(--line);
-  border-radius: 7px;
+  border-radius: 12px;
 }
 code,
 pre {
-  font-family: ui-monospace, Consolas, monospace;
-  font-size: 0.9rem;
+  font-family: ui-monospace, "Cascadia Code", Consolas, monospace;
+  font-size: 0.88rem;
 }
-
 .hint {
   color: var(--muted);
   font-size: 0.9rem;
 }
 .error {
   color: var(--bad);
+}
+
+/* Pages fade into each other. */
+::view-transition-old(main) {
+  animation: 0.12s ease-in both leave;
+}
+::view-transition-new(main) {
+  animation: 0.28s cubic-bezier(0.2, 0.8, 0.3, 1) both enter;
+}
+@keyframes leave {
+  to {
+    opacity: 0;
+  }
+}
+@keyframes enter {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
 }

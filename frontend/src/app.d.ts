@@ -4,7 +4,9 @@ declare global {
   namespace App {
     // interface Error {}
     // interface Locals {}
-    // interface PageData {}
+    interface PageData {
+      chat?: import("#lib/chat.svelte.ts").Chat | null;
+    }
     // interface PageState {}
     // interface Platform {}
   }

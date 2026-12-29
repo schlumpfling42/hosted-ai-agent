@@ -13,6 +13,7 @@ from .auth import Identity, current
 from .connectors import Connector
 from .db import Conversation, Message, StoredFile, now
 from .files import FileTooLarge
+from .providers.base import IMAGE_TYPES
 
 router = APIRouter(prefix="/api")
 Me = Annotated[Identity, Depends(current)]
@@ -50,8 +51,14 @@ class NewMessage(BaseModel):
     file_ids: list[str] = Field(default=[], max_length=20)
 
 
-def _summary(c: Conversation) -> dict[str, Any]:
-    return {"id": c.id, "title": c.title, "model_id": c.model_id, "updated_at": c.updated_at}
+def _summary(request: Request, c: Conversation) -> dict[str, Any]:
+    return {
+        "id": c.id,
+        "title": c.title,
+        "model_id": c.model_id,
+        "updated_at": c.updated_at,
+        "running": c.id in request.app.state.runs.active,
+    }
 
 
 def _check_model(request: Request, model_id: str) -> None:
@@ -76,7 +83,7 @@ async def list_conversations(request: Request, me: Me) -> list[dict[str, Any]]:
             .order_by(Conversation.updated_at.desc())
             .limit(500)
         )
-        return [_summary(c) for c in rows]
+        return [_summary(request, c) for c in rows]
 
 
 @router.post("/conversations", status_code=201)
@@ -87,7 +94,7 @@ async def create_conversation(body: NewConversation, request: Request, me: Me) -
     async with request.app.state.db.session.begin() as session:
         conversation = Conversation(user_id=me.user.id, model_id=model_id, system_prompt=app.system_prompt)
         session.add(conversation)
-    return _summary(conversation)
+    return _summary(request, conversation)
 
 
 @router.get("/conversations/{conversation_id}")
@@ -103,7 +110,7 @@ async def get_conversation(conversation_id: str, request: Request, me: Me) -> di
             {"id": m.id, "role": m.role, "blocks": _visible(m.blocks), "created_at": m.created_at}
             for m in rows
         ]
-    return {**_summary(conversation), "messages": messages, "run_id": run.id if run else None}
+    return {**_summary(request, conversation), "messages": messages, "run_id": run.id if run else None}
 
 
 def _visible(blocks: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -127,7 +134,7 @@ async def change_conversation(
         conversation = await session.get(Conversation, conversation_id)
         conversation.title = body.title or conversation.title
         conversation.model_id = body.model_id or conversation.model_id
-    return _summary(conversation)
+    return _summary(request, conversation)
 
 
 @router.delete("/conversations/{conversation_id}", status_code=204)
@@ -252,9 +259,9 @@ async def download_file(file_id: str, request: Request, me: Me) -> FileResponse:
     if file is None:
         raise HTTPException(404, "File not found")
     # Always a download. Showing an uploaded or generated page here would let it act as the user.
-    return FileResponse(
-        request.app.state.files.path(file), media_type="application/octet-stream", filename=file.name
-    )
+    # Pictures keep their type, so that the web UI can show them.
+    media_type = file.mime if file.mime in IMAGE_TYPES else "application/octet-stream"
+    return FileResponse(request.app.state.files.path(file), media_type=media_type, filename=file.name)
 
 
 @router.delete("/files/{file_id}", status_code=204)

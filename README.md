@@ -1,7 +1,7 @@
 # Hosted AI agent
 
-A self-hosted AI agent service built on FastAPI, with a web UI in SvelteKit. People sign in with Google, chat with an agent, and give it
-files, plugins and connectors to work with.
+A self-hosted AI agent service built on FastAPI, with a web UI in SvelteKit that installs as an app on phones. People
+sign in with Google, chat with an agent, and give it files, plugins and connectors to work with.
 
 - **Sign-in:** Google, limited to the email addresses or domains that you allow. Login sessions can be listed and
   revoked.
@@ -51,6 +51,13 @@ docker compose up -d --build
 `compose.yaml` keeps everything in the `agent-data` volume. It publishes port 8000 on the server itself only, so put
 a reverse proxy with HTTPS in front, and set `BASE_URL` to the public address. Google requires HTTPS for any address
 except localhost.
+
+### Install it on a phone
+
+Open the service's `https` address in Chrome on Android, and pick "Install app" in the menu of the page or of Chrome. It
+then has its own icon and opens in full screen. Browsers install apps only from an `https` address with a certificate
+that they trust. The service needs an address of its own, such as `https://agent.example.com` or
+`https://example.com:8443`, and can't share one under a path such as `/agent`.
 
 ## Write a plugin
 

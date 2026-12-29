@@ -48,6 +48,14 @@ class ThinkingDelta:
 
 
 @dataclass
+class ToolDraft:
+    """The model is still writing a tool call. `size` counts the characters of its arguments so far."""
+
+    name: str
+    size: int
+
+
+@dataclass
 class Turn:
     """One finished model response. Always the last item of a provider's stream."""
 
@@ -60,7 +68,7 @@ class Turn:
 class Provider(Protocol):
     def stream(
         self, system: str, history: list[HistoryMessage], tools: list[ToolSpec], load_image: LoadImage
-    ) -> AsyncIterator[TextDelta | ThinkingDelta | Turn]: ...
+    ) -> AsyncIterator[TextDelta | ThinkingDelta | ToolDraft | Turn]: ...
 
     async def close(self) -> None: ...
 

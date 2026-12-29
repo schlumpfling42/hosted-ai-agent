@@ -1,0 +1,227 @@
+<script lang="ts">
+  import { flip } from "svelte/animate";
+  import { slide } from "svelte/transition";
+  import { page } from "$app/state";
+  import { app, type Theme } from "./app.svelte.ts";
+  import Bot from "./Bot.svelte";
+  import { dayGroup } from "./format.ts";
+  import Icon, { type IconName } from "./Icon.svelte";
+  import { quick, shuffle } from "./motion.ts";
+
+  let filter = $state("");
+  let search: HTMLInputElement;
+
+  type Row = { key: string; heading?: string; chat?: (typeof app.chats)[number] };
+  // Headings and chats share one list, so that a chat can glide from one group to another.
+  const rows = $derived.by(() => {
+    const wanted = filter.trim().toLowerCase();
+    const list: Row[] = [];
+    let group = "";
+    for (const chat of app.chats) {
+      if (!chat.title.toLowerCase().includes(wanted)) continue;
+      const heading = dayGroup(chat.updated_at);
+      if (heading !== group) list.push({ key: (group = heading), heading });
+      list.push({ key: chat.id, chat });
+    }
+    return list;
+  });
+
+  const PAGES: { path: string; icon: IconName; label: string }[] = [
+    { path: "/files", icon: "file", label: "Files" },
+    { path: "/connectors", icon: "plug", label: "Connectors" },
+    { path: "/account", icon: "person", label: "Account" },
+  ];
+  const THEMES: { theme: Theme; icon: IconName; label: string }[] = [
+    { theme: "light", icon: "sun", label: "Light" },
+    { theme: "auto", icon: "auto", label: "Same as device" },
+    { theme: "dark", icon: "moon", label: "Dark" },
+  ];
+  const current = (path: string) => (page.url.pathname === path ? "page" : undefined);
+
+  function onkeydown(event: KeyboardEvent) {
+    if (!(event.ctrlKey || event.metaKey) || event.key !== "k") return;
+    event.preventDefault();
+    search.focus();
+    search.select();
+  }
+</script>
+
+<svelte:window {onkeydown} />
+
+<div class="brand"><Bot size={30} /> Agent</div>
+<a class="button primary" href="/"><Icon name="plus" /> New chat</a>
+<label class="search">
+  <Icon name="search" size={17} />
+  <input
+    type="search"
+    placeholder="Find a chat"
+    aria-label="Find a chat"
+    aria-keyshortcuts="Control+K"
+    bind:value={filter}
+    bind:this={search}
+  />
+</label>
+
+<ul>
+  {#each rows as { key, heading, chat } (key)}
+    <li transition:slide={quick()} animate:flip={shuffle()}>
+      {#if chat}
+        <a class="row" href="/chat/{chat.id}" aria-current={current(`/chat/${chat.id}`)}>
+          <span>{chat.title}</span>
+          {#if chat.running}
+            <i class="running" role="img" aria-label="Working"></i>
+          {:else if app.unread.has(chat.id)}
+            <i class="unread" role="img" aria-label="New answer"></i>
+          {/if}
+        </a>
+      {:else}
+        <h2>{heading}</h2>
+      {/if}
+    </li>
+  {:else}
+    <li class="hint">{filter ? "No chat has that in its title." : "Your chats appear here."}</li>
+  {/each}
+</ul>
+
+{#each PAGES as { path, icon, label } (path)}
+  <a class="row" href={path} aria-current={current(path)}><Icon name={icon} /> {label}</a>
+{/each}
+{#if app.installPrompt}
+  <button class="ghost row install" onclick={() => app.act(() => app.install())}>
+    <Icon name="download" /> Install app
+  </button>
+{/if}
+<div class="themes" role="group" aria-label="Colours">
+  {#each THEMES as { theme, icon, label } (theme)}
+    <button
+      class="ghost"
+      aria-label={label}
+      title={label}
+      aria-pressed={app.theme === theme}
+      onclick={() => app.setTheme(theme)}
+    >
+      <Icon name={icon} size={17} />
+    </button>
+  {/each}
+</div>
+
+<style>
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    padding: 0.4rem 0.5rem 0.7rem;
+    font: 700 1.25rem var(--display);
+  }
+  .primary {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.4rem;
+    font-weight: 600;
+  }
+  .search {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    margin: 0.4rem 0;
+    padding: 0 0.7rem;
+    color: var(--muted);
+    border-radius: 11px;
+    background: color-mix(in srgb, var(--ink) 6%, transparent);
+  }
+  .search input {
+    width: 100%;
+    min-width: 0;
+    padding: 0.45rem 0;
+    color: var(--ink);
+    border: 0;
+    outline: none;
+    background: none;
+  }
+  .search:focus-within {
+    outline: 2px solid var(--accent);
+  }
+  ul {
+    flex: 1;
+    min-height: 4rem;
+    overflow-y: auto;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  h2 {
+    margin: 0.7rem 0.7rem 0.2rem;
+    font: 600 0.8rem var(--body);
+    color: var(--muted);
+  }
+  li.hint {
+    padding: 0.7rem;
+  }
+  .row {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    padding: 0.45rem 0.7rem;
+    color: inherit;
+    text-decoration: none;
+    border-radius: 11px;
+    transition: background 0.15s;
+  }
+  .row span {
+    flex: 1;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .row:hover {
+    background: color-mix(in srgb, var(--ink) 6%, transparent);
+  }
+  .row[aria-current] {
+    font-weight: 600;
+    background: color-mix(in srgb, var(--accent) 17%, transparent);
+  }
+  .install {
+    font-weight: 600;
+    color: var(--accent);
+  }
+  i {
+    flex: none;
+    width: 0.55rem;
+    height: 0.55rem;
+    border-radius: 50%;
+  }
+  .unread {
+    background: var(--accent);
+  }
+  .running {
+    background: var(--warm);
+    animation: pulse 1.1s ease-in-out infinite;
+  }
+  @keyframes pulse {
+    50% {
+      transform: scale(0.55);
+      opacity: 0.5;
+    }
+  }
+  .themes {
+    display: flex;
+    gap: 0.2rem;
+    margin-top: 0.5rem;
+    padding: 0.2rem;
+    border-radius: 12px;
+    background: color-mix(in srgb, var(--ink) 6%, transparent);
+  }
+  .themes button {
+    flex: 1;
+    display: grid;
+    place-content: center;
+    min-height: 2rem;
+    padding: 0;
+    color: var(--muted);
+  }
+  .themes [aria-pressed="true"] {
+    color: var(--ink);
+    background: var(--surface);
+  }
+</style>

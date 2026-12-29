@@ -4,8 +4,10 @@
 -->
 <script lang="ts">
   import { lexer, type Token, type Tokens } from "marked";
+  import CopyButton from "./CopyButton.svelte";
 
-  let { source }: { source: string } = $props();
+  // While the text is still being written, new parts fade in and a cursor marks the end.
+  let { source, writing = false }: { source: string; writing?: boolean } = $props();
   const tokens = $derived(lexer(source, { gfm: true, breaks: true }));
 
   const ENTITIES: Record<string, string> = {
@@ -61,7 +63,13 @@
         {@render inline(token.tokens ?? [])}
       </svelte:element>
     {:else if token.type === "code"}
-      <pre><code>{token.text}</code></pre>
+      <figure>
+        <figcaption>
+          <span>{token.lang || "text"}</span>
+          <CopyButton text={token.text} label="Copy code" />
+        </figcaption>
+        <pre><code>{token.text}</code></pre>
+      </figure>
     {:else if token.type === "blockquote"}
       <blockquote>{@render blocks(token.tokens ?? [])}</blockquote>
     {:else if token.type === "list"}
@@ -97,7 +105,7 @@
   {/each}
 {/snippet}
 
-<div class="markdown">{@render blocks(tokens)}</div>
+<div class={["markdown", { writing }]}>{@render blocks(tokens)}</div>
 
 <style>
   .markdown {
@@ -106,8 +114,69 @@
   .markdown > :global(:first-child) {
     margin-top: 0;
   }
+  .markdown > :global(:last-child) {
+    margin-bottom: 0;
+  }
+  .writing > :global(*) {
+    animation: appear 0.4s ease-out;
+  }
+  .writing > :global(:is(p, h2, h3, h4):last-child)::after {
+    content: "";
+    display: inline-block;
+    width: 0.5em;
+    height: 1.05em;
+    margin-left: 0.15em;
+    vertical-align: -0.15em;
+    border-radius: 2px;
+    background: var(--accent);
+    animation: cursor 1s ease-in-out infinite;
+  }
+  figure {
+    margin: 0.9rem 0;
+    overflow: hidden;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: var(--sunken);
+  }
+  figcaption {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0.2rem 0.4rem 0.2rem 0.9rem;
+    border-bottom: 1px solid var(--line);
+    color: var(--muted);
+    font-size: 0.8rem;
+  }
+  figure pre {
+    margin: 0;
+    border: 0;
+    border-radius: 0;
+    background: none;
+  }
+  :is(p, li, td) > code {
+    padding: 0.1em 0.35em;
+    border-radius: 5px;
+    background: var(--sunken);
+  }
+  hr {
+    border: 0;
+    border-top: 1px solid var(--line);
+  }
+  @keyframes appear {
+    from {
+      opacity: 0;
+      transform: translateY(6px);
+    }
+  }
+  @keyframes cursor {
+    50% {
+      opacity: 0.15;
+    }
+  }
   :is(h2, h3, h4) {
-    font-size: 1.1rem;
+    font-family: var(--display);
+    font-size: 1.15rem;
+    line-height: 1.3;
     margin: 1.2rem 0 0.4rem;
   }
   :is(ul, ol) {
@@ -127,10 +196,11 @@
   }
   table {
     border-collapse: collapse;
+    font-variant-numeric: tabular-nums;
   }
   :is(th, td) {
-    border: 1px solid var(--line);
-    padding: 0.3rem 0.6rem;
+    border-bottom: 1px solid var(--line);
+    padding: 0.45rem 0.9rem 0.45rem 0;
     text-align: left;
   }
 </style>

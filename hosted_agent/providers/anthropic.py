@@ -13,6 +13,7 @@ from .base import (
     ProviderError,
     TextDelta,
     ThinkingDelta,
+    ToolDraft,
     ToolSpec,
     Turn,
     file_text,
@@ -45,10 +46,11 @@ class AnthropicProvider:
 
     async def stream(
         self, system: str, history: list[HistoryMessage], tools: list[ToolSpec], load_image: LoadImage
-    ) -> AsyncIterator[TextDelta | ThinkingDelta | Turn]:
+    ) -> AsyncIterator[TextDelta | ThinkingDelta | ToolDraft | Turn]:
         params = await self.request(system, history, tools, load_image)
         for attempt in range(3):
             sent_text = False
+            tool, size = "", 0
             try:
                 async with self.client.beta.messages.stream(**params) as stream:
                     async for event in stream:
@@ -57,6 +59,12 @@ class AnthropicProvider:
                             yield TextDelta(event.text)
                         elif event.type == "thinking" and event.thinking:
                             yield ThinkingDelta(event.thinking)
+                        elif event.type == "content_block_start" and event.content_block.type == "tool_use":
+                            tool, size = event.content_block.name, 0
+                            yield ToolDraft(tool, size)
+                        elif event.type == "input_json":
+                            size += len(event.partial_json)
+                            yield ToolDraft(tool, size)
                     message = await stream.get_final_message()
                 break
             except ValueError as exc:
