@@ -140,10 +140,9 @@
   @media (hover: hover) and (pointer: fine) {
     textarea {
       padding-top: 1.1rem;
-      line-height: 1.9;
     }
     textarea::placeholder {
-      text-indent: 0.65rem;
+      text-indent: 2px;
     }
   }
   .row {
