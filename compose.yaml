@@ -3,6 +3,10 @@ services:
     build: .
     restart: unless-stopped
     env_file: .env
+    environment:
+      SEARXNG_URL: http://searxng:8080
+    depends_on:
+      - searxng
     ports:
       - "127.0.0.1:8000:8000"
     volumes:
@@ -13,5 +17,18 @@ services:
       # Lets config.yaml reach a model server on the same machine, such as Ollama.
       - "host.docker.internal:host-gateway"
 
+  # The agent's web search. Only this machine can reach it.
+  searxng:
+    image: searxng/searxng:latest
+    restart: unless-stopped
+    environment:
+      GRANIAN_HOST: 0.0.0.0 # The default needs IPv6.
+    ports:
+      - "127.0.0.1:8888:8080" # For running the agent outside Docker.
+    volumes:
+      - ./searxng/settings.yml:/etc/searxng/settings.yml:ro
+      - searxng-cache:/var/cache/searxng
+
 volumes:
+  searxng-cache:
   agent-data:

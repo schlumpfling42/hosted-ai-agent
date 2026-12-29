@@ -19,6 +19,8 @@ models:
 plugins:
   documents:
     enabled: true
+  web:
+    max_results: 8
 
 # Connectors that every signed-in person can use. People can add their own in the UI.
 mcp_servers: {}

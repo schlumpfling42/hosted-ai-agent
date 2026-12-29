@@ -1,4 +1,4 @@
-"""An HTTP transport for addresses that users type in. It reaches only the public internet."""
+"""An HTTP transport for addresses that users or models choose. It reaches only the public internet."""
 
 import asyncio
 import ipaddress
@@ -23,7 +23,7 @@ class PublicOnlyTransport(httpx2.AsyncHTTPTransport):
     async def handle_async_request(self, request: httpx2.Request) -> httpx2.Response:
         host = request.url.host
         if request.url.scheme != "https":
-            raise PrivateAddressError("Connectors must use https", request=request)
+            raise PrivateAddressError("The address must start with https://", request=request)
         address = await public_address(host, request.url.port or 443, request)
         extensions = {**request.extensions, "sni_hostname": host}
         pinned = httpx2.Request(

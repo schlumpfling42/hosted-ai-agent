@@ -15,6 +15,8 @@ test("groups chats by day", () => {
 
 test("describes tools in words", () => {
   expect(describeTool("create_document", { filename: "plan" })).toBe("Writing plan");
+  expect(describeTool("web_search", { query: "fado" }, true)).toBe("Searched the web for “fado”");
+  expect(describeTool("read_web_page", { url: "https://example.com/a" })).toBe("Reading example.com");
   expect(describeTool("read_file", {}, true)).toBe("Read a file");
   expect(describeTool("notes_1a2b3c__add_note")).toBe("Using notes: add note");
 });

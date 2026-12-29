@@ -8,7 +8,9 @@ sign in with Google, chat with an agent, and give it files, plugins and connecto
 - **Chats:** stored in a database. An answer keeps going if you close the tab, and is there when you return.
 - **Files:** uploads and generated files, with text extraction for PDF, Word, Excel, PowerPoint and text formats.
 - **Plugins:** a Python file in `plugins/`, or an installed package. Document generation (Word, PDF, Excel,
-  PowerPoint) is one.
+  PowerPoint) and web search are built in.
+- **Web search:** through your own [SearXNG](https://docs.searxng.org), which comes with the Docker setup. The agent can
+  read the pages that it finds.
 - **Connectors:** MCP servers, with an OAuth sign-in for each person. The operator can share some, and people can add
   their own.
 - **Models:** any server that speaks the OpenAI chat completions API, such as llama.cpp, Ollama or vLLM.
@@ -35,6 +37,16 @@ only while `BASE_URL` is localhost.
 Set `MODEL_BASE_URL`, `MODEL_NAME` and `MODEL_API_KEY` in `.env`. To offer several models, list them in `config.yaml`.
 The model has to support tool calls. OpenAI's own GPT-6 models don't work yet, because they take tools only through
 OpenAI's newer Responses API.
+
+### Web search
+
+With Docker Compose, search works by itself: SearXNG runs next to the agent. If you run the agent outside Docker, start
+only SearXNG with `docker compose up -d searxng`, and set `SEARXNG_URL=http://localhost:8888` in `.env`. You can also
+point it at another SearXNG that has `json` under `search.formats` in its settings.
+
+SearXNG asks public search engines, which can block an address that searches a lot. To choose engines, edit
+[`searxng/settings.yml`](searxng/settings.yml). The agent reads only public `https` pages, never your private network.
+A page can still try to talk the agent into something, so be careful when one chat has both private files and web search.
 
 ### Google sign-in
 

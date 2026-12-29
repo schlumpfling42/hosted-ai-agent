@@ -49,6 +49,8 @@ const TOOLS: Record<string, [string, string, string]> = {
   create_spreadsheet: ["Building", "Built", "a spreadsheet"],
   create_presentation: ["Designing", "Designed", "a presentation"],
   read_file: ["Reading", "Read", "a file"],
+  web_search: ["Searching", "Searched", "the web"],
+  read_web_page: ["Reading", "Read", "a web page"],
   list_files: ["Looking through", "Looked through", "the files"],
 };
 
@@ -59,6 +61,9 @@ export function describeTool(name: string, input?: unknown, finished = false) {
     const label = name.replace(/_[0-9a-f]{6}__/, ": ").replaceAll("_", " ");
     return finished ? `Used ${label}` : `Using ${label}`;
   }
-  const { filename } = (input ?? {}) as { filename?: unknown };
-  return `${known[finished ? 1 : 0]} ${typeof filename === "string" ? filename : known[2]}`;
+  const verb = known[finished ? 1 : 0];
+  const { filename, query, url } = (input ?? {}) as Record<string, unknown>;
+  if (typeof query === "string") return `${verb} the web for “${query}”`;
+  if (typeof url === "string" && URL.canParse(url)) return `${verb} ${new URL(url).hostname}`;
+  return `${verb} ${typeof filename === "string" ? filename : known[2]}`;
 }

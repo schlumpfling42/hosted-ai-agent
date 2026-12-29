@@ -1,0 +1,10 @@
+# Settings for the search engine in compose.yaml. Everything that isn't here keeps SearXNG's default.
+use_default_settings: true
+
+search:
+  formats: [html, json] # The agent asks for JSON, which is off by default.
+
+server:
+  # SearXNG wants a value here. It only signs links on SearXNG's own pages, which nobody outside can open.
+  secret_key: only-reachable-from-this-machine
+  limiter: false # It would block the agent as a bot.
