@@ -11,7 +11,7 @@ files, plugins and connectors to work with.
   PowerPoint) is one.
 - **Connectors:** MCP servers, with an OAuth sign-in for each person. The operator can share some, and people can add
   their own.
-- **Models:** Claude, and any OpenAI-compatible server such as Ollama or vLLM.
+- **Models:** any server that speaks the OpenAI chat completions API, such as llama.cpp, Ollama or vLLM.
 
 ## Run it
 
@@ -29,6 +29,12 @@ uv run --env-file .env uvicorn hosted_agent.main:create_app --factory
 
 Open http://localhost:8000. To try it before setting up Google, put your address in `DEV_LOGIN_EMAIL`. That works
 only while `BASE_URL` is localhost.
+
+### Model server
+
+Set `MODEL_BASE_URL`, `MODEL_NAME` and `MODEL_API_KEY` in `.env`. To offer several models, list them in `config.yaml`.
+The model has to support tool calls. OpenAI's own GPT-6 models don't work yet, because they take tools only through
+OpenAI's newer Responses API.
 
 ### Google sign-in
 

@@ -1,23 +1,18 @@
 # Copy to config.yaml. ${NAME} is replaced with the environment variable NAME.
 
-default_model: claude
+# Any server that speaks the OpenAI chat completions API works, such as llama.cpp, Ollama or vLLM.
 models:
-  - id: claude
-    label: Claude Opus 5.6
-    provider: anthropic
-    model: claude-opus-5-6
-    api_key: ${ANTHROPIC_API_KEY}
-    effort: medium
-    vision: true
+  - id: default
+    label: My model
+    provider: openai
+    model: ${MODEL_NAME}
+    base_url: ${MODEL_BASE_URL}
+    api_key: ${MODEL_API_KEY}
+    # vision: true               # if the model can look at images
+    # context_tokens: 32000      # set it to a bit less than the server's limit: older turns are left out beyond it
 
-  # Any OpenAI-compatible server works, such as Ollama or vLLM on your own machine.
-  # - id: local
-  #   label: Local model
-  #   provider: openai
-  #   model: your-model-name
-  #   base_url: http://host.docker.internal:11434/v1
-  #   api_key: unused
-  #   context_tokens: 32000      # oldest turns are left out beyond this
+# The model that new chats start with. The first one if left out.
+# default_model: default
 
 # system_prompt: You are a helpful assistant.
 

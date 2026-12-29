@@ -62,21 +62,22 @@ class McpServerConfig(StrictModel):
         return self
 
 
-class AppConfig(StrictModel):
-    models: list[ModelConfig] = Field(
-        default_factory=lambda: [
-            ModelConfig(
-                id="claude",
-                label="Claude Opus 5.6",
-                provider="anthropic",
-                model="claude-opus-5-6",
-                api_key=os.environ.get("ANTHROPIC_API_KEY", ""),
-                effort="medium",
-                vision=True,
-            )
-        ],
-        min_length=1,
+def _model_from_env() -> ModelConfig:
+    """The model to use when config.yaml lists none."""
+    if not (name := os.environ.get("MODEL_NAME")):
+        raise ValueError("Set MODEL_NAME and MODEL_BASE_URL in .env, or list your models in config.yaml")
+    return ModelConfig(
+        id="default",
+        label="Default model",
+        provider="openai",
+        model=name,
+        base_url=os.environ.get("MODEL_BASE_URL") or None,
+        api_key=os.environ.get("MODEL_API_KEY", ""),
     )
+
+
+class AppConfig(StrictModel):
+    models: list[ModelConfig] = Field(default_factory=lambda: [_model_from_env()], min_length=1)
     default_model: str = ""
     system_prompt: str = DEFAULT_SYSTEM_PROMPT
     plugins: dict[str, dict[str, Any]] = {}

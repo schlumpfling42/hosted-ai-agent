@@ -63,7 +63,8 @@ class OpenAIProvider:
                 choice = chunk.choices[0]
                 finish = choice.finish_reason or finish
                 # Reasoning is not part of the official API, but several local servers send it.
-                if reasoning := (choice.delta.model_extra or {}).get("reasoning_content"):
+                extra = choice.delta.model_extra or {}
+                if reasoning := extra.get("reasoning_content") or extra.get("reasoning"):
                     yield ThinkingDelta(reasoning)
                 if choice.delta.content:
                     text.append(choice.delta.content)

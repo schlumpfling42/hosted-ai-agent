@@ -8,6 +8,7 @@ import pytest
 from openpyxl import load_workbook
 
 from hosted_agent import main
+from hosted_agent.config import AppConfig
 from hosted_agent.providers.base import HistoryMessage
 from hosted_agent.providers.openai import trim_history
 
@@ -233,3 +234,13 @@ async def test_web_ui(make_agent, monkeypatch, tmp_path):
         for path in ("/_app/immutable/old.js", "/api/nothing", "/auth/nothing"):
             assert (await agent.http.get(path)).status_code == 404
         assert (await agent.http.get("/..%2fpyproject.toml")).text == "<script>go()</script>"
+
+
+def test_model_from_the_environment(monkeypatch):
+    monkeypatch.delenv("MODEL_NAME", raising=False)
+    with pytest.raises(ValueError, match="MODEL_NAME"):
+        AppConfig()
+    monkeypatch.setenv("MODEL_NAME", "hf:org/some-model.gguf")
+    monkeypatch.setenv("MODEL_BASE_URL", "https://models.example.com/v1")
+    model = AppConfig().model("default")
+    assert (model.provider, model.model) == ("openai", "hf:org/some-model.gguf")
