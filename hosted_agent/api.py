@@ -352,5 +352,5 @@ async def connector_callback(kind: str, issuer: str, request: Request, me: Me) -
     try:
         await request.app.state.connectors.finish_sign_in(kind, url, me.user.id, me.session_id)
     except OAuthError:
-        return RedirectResponse("/?error=connector_failed#connectors", 303)
-    return RedirectResponse("/#connectors", 303)
+        return RedirectResponse("/connectors?error=connector_failed", 303)
+    return RedirectResponse("/connectors", 303)

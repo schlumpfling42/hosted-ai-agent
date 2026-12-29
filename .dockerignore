@@ -5,4 +5,7 @@ config.yaml
 data
 /plugins
 tests
+frontend/node_modules
+frontend/.svelte-kit
+hosted_agent/static
 **/__pycache__

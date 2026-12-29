@@ -1,10 +1,13 @@
 import asyncio
+import base64
+import hashlib
 import io
 
 import httpx2
 import pytest
 from openpyxl import load_workbook
 
+from hosted_agent import main
 from hosted_agent.providers.base import HistoryMessage
 from hosted_agent.providers.openai import trim_history
 
@@ -208,3 +211,25 @@ def test_trim_history(limit, kept):
     history = [HistoryMessage(r, text) for r in ("user", "assistant", "user", "assistant")]
     trimmed = trim_history(history, limit)
     assert len(trimmed) == kept and trimmed[0].role == "user"
+
+
+async def test_web_ui(make_agent, monkeypatch, tmp_path):
+    monkeypatch.setattr(main, "STATIC", tmp_path)
+    async with make_agent() as agent:
+        assert (await agent.http.get("/")).status_code == 503
+
+    (tmp_path / "_app/immutable").mkdir(parents=True)
+    (tmp_path / "_app/immutable/start.js").write_text("start()")
+    (tmp_path / "index.html").write_text("<script>go()</script>")
+    async with make_agent() as agent:
+        for path in ("/", "/chat/abc", "/connectors?error=connector_failed"):
+            page = await agent.http.get(path)
+            assert (page.status_code, page.text) == (200, "<script>go()</script>")
+            assert page.headers["cache-control"] == "no-cache"
+        digest = base64.b64encode(hashlib.sha256(b"go()").digest()).decode()
+        assert f"'sha256-{digest}'" in page.headers["content-security-policy"]
+        script = await agent.http.get("/_app/immutable/start.js")
+        assert "immutable" in script.headers["cache-control"]
+        for path in ("/_app/immutable/old.js", "/api/nothing", "/auth/nothing"):
+            assert (await agent.http.get(path)).status_code == 404
+        assert (await agent.http.get("/..%2fpyproject.toml")).text == "<script>go()</script>"

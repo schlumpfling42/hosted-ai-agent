@@ -38,7 +38,7 @@ async def test_connector_with_oauth(agent, model, notes):
         back = (await browser.get(url)).headers["location"]
         assert "/api/connectors/oauth/personal/" in back
         assert (await browser.get(back)).status_code == 401, "only the signed-in user may finish"
-    assert (await agent.http.get(back)).headers["location"] == "/#connectors"
+    assert (await agent.http.get(back)).headers["location"] == "/connectors"
     assert (await agent.call("GET", "/api/connectors"))[0]["status"] == "signed_in"
 
     name = tool_name(connector, "Notes", "add_note")

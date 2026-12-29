@@ -1,6 +1,6 @@
 # Hosted AI agent
 
-A self-hosted AI agent service built on FastAPI. People sign in with Google, chat with an agent, and give it
+A self-hosted AI agent service built on FastAPI, with a web UI in SvelteKit. People sign in with Google, chat with an agent, and give it
 files, plugins and connectors to work with.
 
 - **Sign-in:** Google, limited to the email addresses or domains that you allow. Login sessions can be listed and
@@ -15,12 +15,15 @@ files, plugins and connectors to work with.
 
 ## Run it
 
-You need Python 3.12 or later and [uv](https://docs.astral.sh/uv/).
+You need Python 3.12 or later, [uv](https://docs.astral.sh/uv/), and [Node.js](https://nodejs.org) 22.17 or later to
+build the web UI.
 
 ```
 uv sync
 cp .env.example .env                  # then fill it in
 cp config.example.yaml config.yaml    # then pick your models
+npm --prefix frontend ci
+npm --prefix frontend run build       # again after each update
 uv run --env-file .env uvicorn hosted_agent.main:create_app --factory
 ```
 
@@ -68,23 +71,30 @@ The agent calls tools without asking first, so connect only servers that you wou
 
 | File | Role |
 |---|---|
-| `main.py` | Puts the app together |
+| `main.py` | Puts the app together, and serves the built web UI |
 | `auth.py` | Google sign-in and login sessions |
-| `api.py` | HTTP API for the web page |
+| `api.py` | HTTP API for the web UI |
 | `runs.py` | The agent loop, streaming, stopping |
 | `providers/` | One file for each kind of model API |
 | `connectors.py`, `network.py` | MCP servers, their OAuth, and the private-address check |
 | `files.py` | File storage and text extraction |
 | `plugins/` | The plugin interface, the loader, and the built-in plugins |
 
+The web UI is in `frontend/`. It runs in the browser only, so Node.js is needed to build it but not to run the service.
+`npm run build` writes it to `hosted_agent/static`.
+
 Run exactly one server process, because runs in progress are held in memory. The database is SQLite by default. For
 PostgreSQL, install the `postgres` extra and set `DATABASE_URL=postgresql+asyncpg://...`.
 
 ## Develop
 
+To work on the web UI with live reload, set `BASE_URL=http://localhost:5173` in `.env`, start the service as above, and
+run `npm run dev` in `frontend/`. Then open http://localhost:5173, which passes API calls on to the service.
+
 ```
 uv run pytest
 uv run ruff check . && uv run ruff format --check .
+cd frontend && npm run check && npm test && npm run format
 ```
 
 After changing a table in `db.py`, run `uv run python scripts/new_migration.py "What changed"`. Migrations are applied
