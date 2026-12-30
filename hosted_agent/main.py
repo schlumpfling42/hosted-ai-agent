@@ -25,6 +25,7 @@ from .db import Database, User
 from .files import FileService
 from .plugins.loader import collect_tools, load_plugins
 from .runs import RunService
+from .speech import SpeechService
 
 # The build of frontend/. Git does not hold it.
 STATIC = Path(__file__).parent / "static"
@@ -150,6 +151,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     plugins = load_plugins(settings.plugins_dir, settings.app.plugins)
     connectors = ConnectorService(db, settings, PluginAccounts(db, settings, plugins))
     runs = RunService(db, settings, files, connectors, collect_tools(plugins))
+    speech = SpeechService(settings)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
@@ -165,12 +167,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             await runs.close()
             for plugin in reversed(started):
                 await plugin.shutdown()
+            await speech.close()
             await db.close()
 
     app = FastAPI(title="Hosted AI agent", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
     state = app.state
     state.settings, state.db, state.files, state.plugins = settings, db, files, plugins
     state.connectors, state.runs, state.google = connectors, runs, auth.google_client(settings)
+    state.speech = speech
 
     # Holds only the state of a Google sign-in that is under way. Login sessions are in the database.
     app.add_middleware(

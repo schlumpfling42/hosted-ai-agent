@@ -62,7 +62,7 @@ export type Connector = {
   allowed_tools: string[];
 };
 
-export type Config = { models: { id: string; label: string }[]; default_model: string };
+export type Config = { models: { id: string; label: string }[]; default_model: string; voice: boolean };
 export type LoginSession = { id: string; user_agent: string; current: boolean; last_seen_at: string };
 
 export class ApiError extends Error {
@@ -79,17 +79,28 @@ type Options = { method?: string; body?: unknown };
 const failure = (status: number, detail: unknown) =>
   new ApiError(status, typeof detail === "string" ? detail : `The request failed (${status})`);
 
+async function check(response: Response) {
+  if (response.ok) return;
+  const { detail } = await response.json().catch(() => ({ detail: null }));
+  throw failure(response.status, detail);
+}
+
 export async function api<T = void>(path: string, { method = "GET", body }: Options = {}): Promise<T> {
   const response = await fetch(at(path), {
     method,
     headers: body ? { "Content-Type": "application/json" } : {},
     body: body ? JSON.stringify(body) : undefined,
   });
-  if (!response.ok) {
-    const { detail } = await response.json().catch(() => ({ detail: null }));
-    throw failure(response.status, detail);
-  }
+  await check(response);
   return response.status === 204 ? (undefined as T) : response.json();
+}
+
+/** Turns a recording into text. */
+export async function transcribe(audio: Blob, signal: AbortSignal): Promise<string> {
+  const headers = { "Content-Type": audio.type };
+  const response = await fetch(at("/api/speech"), { method: "POST", headers, body: audio, signal });
+  await check(response);
+  return (await response.json()).text;
 }
 
 /** Uploads a file. `fetch` can't report progress, so this uses the older API. */

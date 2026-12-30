@@ -49,7 +49,31 @@ services:
       - ./searxng/settings.yml:/etc/searxng/settings.yml:ro
       - searxng-cache:/var/cache/searxng
 
+  # Turns speech into text, on the processor. Only this machine can reach it. It starts if COMPOSE_PROFILES has speech.
+  speech:
+    profiles: [speech]
+    image: ghcr.io/speaches-ai/speaches:latest-cpu
+    restart: unless-stopped
+    # The server doesn't download models by itself. Later starts find the model in the volume, also without internet.
+    command:
+      - sh
+      - -c
+      - >-
+        python -c 'import os, huggingface_hub as hub; hub.snapshot_download(os.environ["SPEECH_MODEL"])'
+        && exec uvicorn --factory speaches.main:create_app
+    environment:
+      SPEECH_MODEL: ${SPEECH_MODEL:-Systran/faster-whisper-small}
+      WHISPER__COMPUTE_TYPE: int8
+      STT_MODEL_TTL: -1 # Stays in memory, so that the first command of the day isn't slow.
+      ENABLE_UI: "false"
+      LOG_LEVEL: info
+    ports:
+      - "127.0.0.1:8001:8000" # For running the agent outside Docker.
+    volumes:
+      - speech-models:/home/ubuntu/.cache/huggingface/hub
+
 volumes:
+  speech-models:
   searxng-cache:
   agent-data:
   postgres-data:
