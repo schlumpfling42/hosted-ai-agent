@@ -43,6 +43,8 @@ class OpenAIProvider:
             "stream": True,
             "stream_options": {"include_usage": True},
         }
+        if self.config.effort:
+            params["reasoning_effort"] = self.config.effort
         if tools:
             params["tools"] = [
                 {

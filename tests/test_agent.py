@@ -5,10 +5,11 @@ import io
 
 import httpx2
 import pytest
+import yaml
 from openpyxl import load_workbook
 
 from hosted_agent import main
-from hosted_agent.config import AppConfig
+from hosted_agent.config import AppConfig, ModelConfig
 from hosted_agent.providers.base import HistoryMessage
 from hosted_agent.providers.openai import trim_history
 
@@ -246,3 +247,25 @@ def test_model_from_the_environment(monkeypatch):
     monkeypatch.setenv("MODEL_BASE_URL", "https://models.example.com/v1")
     model = AppConfig().model("default")
     assert (model.provider, model.model) == ("openai", "hf:org/some-model.gguf")
+    assert model.effort is None
+    monkeypatch.setenv("MODEL_EFFORT", "low")
+    assert AppConfig().model("default").effort == "low"
+
+
+@pytest.mark.parametrize("written,sent", [("low", "low"), ("off", "off"), ("", None), (None, None)])
+async def test_effort_reaches_the_model(make_agent, model, written, sent):
+    raw = "{id: a, provider: openai, model: fake, base_url: %s/v1%s}"
+    raw = raw % (model.url, "" if written is None else f", effort: {written}")
+    model.replies = ["Hello"]
+    async with make_agent(app={"models": [yaml.safe_load(raw)]}) as agent:
+        await agent.ask(await agent.new_chat(), "Hi")
+    assert model.requests[0].get("reasoning_effort") == sent
+    assert ("reasoning_effort" in model.requests[0]) == bool(sent)
+
+
+def test_effort_is_checked():
+    shared = {"id": "a", "model": "a"}
+    with pytest.raises(ValueError, match="effort"):
+        ModelConfig(**shared, provider="openai", effort="lots")
+    with pytest.raises(ValueError, match="lowest effort"):
+        ModelConfig(**shared, provider="anthropic", effort="off")

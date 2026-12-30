@@ -8,7 +8,7 @@ from typing import Any, Literal, Self
 from urllib.parse import urlsplit
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 DEFAULT_SYSTEM_PROMPT = """\
@@ -30,12 +30,25 @@ class ModelConfig(StrictModel):
     base_url: str | None = None
     vision: bool = False
     max_tokens: int = 64000
-    effort: Literal["low", "medium", "high", "xhigh", "max"] | None = None
-    """Anthropic only. How much work the model puts into each step."""
+    effort: Literal["off", "none", "minimal", "low", "medium", "high", "xhigh", "max"] | None = None
+    """How much the model thinks at each step. Servers differ in what they take. Empty: the server decides."""
     fallbacks: bool = True
     """Anthropic only. Let another Claude model answer when a safety classifier declines."""
     context_tokens: int | None = None
     """OpenAI-compatible only. Leave out the oldest turns when a chat grows past this estimate."""
+
+    @field_validator("effort", mode="before")
+    @classmethod
+    def _effort(cls, value: Any) -> Any:
+        if value is False:  # YAML reads a bare off as false.
+            return "off"
+        return value or None
+
+    @model_validator(mode="after")
+    def _anthropic_effort(self) -> Self:
+        if self.provider == "anthropic" and self.effort in ("off", "none", "minimal"):
+            raise ValueError("The lowest effort for an Anthropic model is low")
+        return self
 
 
 class OAuthClientConfig(StrictModel):
@@ -73,6 +86,7 @@ def _model_from_env() -> ModelConfig:
         model=name,
         base_url=os.environ.get("MODEL_BASE_URL") or None,
         api_key=os.environ.get("MODEL_API_KEY", ""),
+        effort=os.environ.get("MODEL_EFFORT"),
     )
 
 
