@@ -258,7 +258,9 @@ async def test_asks_after_reading_the_web(make_agent, model, home):
 
 
 async def test_the_home_counts_as_private(make_agent, model, home):
-    async with make_agent(app=settings(home)) as agent:
+    app = settings(home)
+    app["plugins"]["web"] = {"searxng_url": "http://unused"}
+    async with make_agent(app=app) as agent:
         await sign_in(agent, home)
         chat = await agent.new_chat()
         await ends(agent, model, call("home_devices"), chat=chat)
