@@ -8,6 +8,10 @@ services:
     env_file: .env
     environment:
       SEARXNG_URL: ${SEARXNG_URL:-http://searxng:8080}
+      DATABASE_URL: ${DATABASE_URL:-postgresql+asyncpg://agent:${POSTGRES_PASSWORD:?Set it in .env}@postgres/agent}
+    depends_on:
+      postgres:
+        condition: service_healthy
     ports:
       - "127.0.0.1:8000:8000"
     volumes:
@@ -17,6 +21,20 @@ services:
     extra_hosts:
       # Reaches other services on the same machine, such as a model server or SearXNG.
       - "host.docker.internal:host-gateway"
+
+  # Chats, accounts and settings. Only the agent can reach it. Files stay in agent-data.
+  postgres:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: agent
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set it in .env}
+    volumes:
+      - postgres-data:/var/lib/postgresql
+    healthcheck:
+      test: pg_isready -h 127.0.0.1 -U agent
+      interval: 5s
+      retries: 20
 
   # The agent's web search. Only this machine can reach it. It starts if .env has COMPOSE_PROFILES=searxng.
   searxng:
@@ -34,3 +52,4 @@ services:
 volumes:
   searxng-cache:
   agent-data:
+  postgres-data:

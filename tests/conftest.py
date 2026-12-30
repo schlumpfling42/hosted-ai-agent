@@ -3,6 +3,7 @@
 import asyncio
 import contextlib
 import json
+import os
 import socket
 from collections.abc import AsyncIterator
 from pathlib import Path
@@ -10,6 +11,8 @@ from pathlib import Path
 import httpx2
 import pytest
 import uvicorn
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import create_async_engine
 
 from hosted_agent.config import AppConfig, ModelConfig, Settings
 from hosted_agent.main import create_app
@@ -105,7 +108,20 @@ async def model():
 
 
 @pytest.fixture
-def make_agent(tmp_path: Path, model: FakeOpenAI):
+async def database_url() -> str:
+    """Empty for SQLite, or the PostgreSQL in TEST_DATABASE_URL, which starts out empty for each test."""
+    url = os.environ.get("TEST_DATABASE_URL", "")
+    if url:
+        engine = create_async_engine(url)
+        async with engine.begin() as connection:
+            await connection.execute(text("DROP SCHEMA public CASCADE"))
+            await connection.execute(text("CREATE SCHEMA public"))
+        await engine.dispose()
+    return url
+
+
+@pytest.fixture
+def make_agent(tmp_path: Path, model: FakeOpenAI, database_url: str):
     """Starts the service, and signs in as each email address."""
 
     @contextlib.asynccontextmanager
@@ -116,6 +132,7 @@ def make_agent(tmp_path: Path, model: FakeOpenAI):
             "base_url": f"http://127.0.0.1:{port}",
             "dev_login_email": "rico@example.com" if sign_in else "",
             "data_dir": tmp_path / "data",
+            "database_url": database_url,
             "plugins_dir": tmp_path / "plugins",
             "allow_private_user_connectors": True,
             **settings,

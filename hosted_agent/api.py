@@ -6,7 +6,7 @@ from typing import Annotated, Any, Literal
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import FileResponse, RedirectResponse, StreamingResponse
 from mcp.client.oauth import OAuthError, PreRegistrationRequiredError
-from pydantic import BaseModel, Field
+from pydantic import AfterValidator, BaseModel, Field
 from sqlalchemy import delete, select
 
 from .accounts import SignInError
@@ -19,6 +19,8 @@ from .providers.base import IMAGE_TYPES
 router = APIRouter(prefix="/api")
 Me = Annotated[Identity, Depends(current)]
 INLINE_TEXT = 20_000
+# PostgreSQL can't store this character.
+Text = Annotated[str, AfterValidator(lambda text: text.replace("\0", ""))]
 
 
 @router.get("/config")
@@ -43,12 +45,12 @@ class NewConversation(BaseModel):
 
 
 class ConversationChange(BaseModel):
-    title: str | None = Field(default=None, min_length=1, max_length=200)
+    title: Text | None = Field(default=None, min_length=1, max_length=200)
     model_id: str | None = None
 
 
 class NewMessage(BaseModel):
-    text: str = Field(default="", max_length=400_000)
+    text: Text = Field(default="", max_length=400_000)
     file_ids: list[str] = Field(default=[], max_length=20)
 
 
@@ -290,8 +292,8 @@ async def delete_file(file_id: str, request: Request, me: Me) -> None:
 
 
 class NewConnector(BaseModel):
-    label: str = Field(min_length=1, max_length=80)
-    url: str = Field(min_length=1, max_length=2000)
+    label: Text = Field(min_length=1, max_length=80)
+    url: Text = Field(min_length=1, max_length=2000)
 
 
 class ConnectorChange(BaseModel):

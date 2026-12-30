@@ -75,7 +75,14 @@ may sign in under `ALLOWED_EMAILS` or `ALLOWED_DOMAINS`. While both are empty, n
 docker compose up -d --build
 ```
 
-`compose.yaml` keeps everything in the `agent-data` volume. It publishes port 8000 on the server itself only, so put
+Set `POSTGRES_PASSWORD` in `.env` first. Chats and accounts are in a PostgreSQL that only the agent can reach, in the
+`postgres-data` volume. Files and connector sign-ins are in the `agent-data` volume. To back up the database:
+
+```
+docker compose exec -T postgres pg_dump -U agent agent > agent.sql
+```
+
+`compose.yaml` publishes port 8000 on the server itself only, so put
 a reverse proxy with HTTPS in front, and set `BASE_URL` to the public address. Google requires HTTPS for any address
 except localhost.
 
@@ -155,8 +162,17 @@ What the agent searches for goes to public search engines without a question.
 The web UI is in `frontend/`. It runs in the browser only, so Node.js is needed to build it but not to run the service.
 `npm run build` writes it to `hosted_agent/static`.
 
-Run exactly one server process, because runs in progress are held in memory. The database is SQLite by default. For
-PostgreSQL, install the `postgres` extra and set `DATABASE_URL=postgresql+asyncpg://...`.
+Run exactly one server process, because runs in progress are held in memory. The database is PostgreSQL with Docker
+Compose, and SQLite in the data folder otherwise. To use PostgreSQL without Compose, install the `postgres` extra and
+set `DATABASE_URL=postgresql+asyncpg://...`.
+
+To move from SQLite to PostgreSQL, stop the agent and copy the data. The SQLite file stays as it is.
+
+```
+docker compose stop agent
+docker compose run --rm --build agent python -m hosted_agent.copy_database
+docker compose up -d
+```
 
 ## Develop
 
@@ -168,6 +184,8 @@ uv run pytest
 uv run ruff check . && uv run ruff format --check .
 cd frontend && npm run check && npm test && npm run format
 ```
+
+The tests use SQLite. To run them on PostgreSQL, set `TEST_DATABASE_URL` to an empty database that they may erase.
 
 After changing a table in `db.py`, run `uv run python scripts/new_migration.py "What changed"`. Migrations are applied
 when the service starts.

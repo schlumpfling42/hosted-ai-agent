@@ -12,6 +12,7 @@ from typing import Any
 from fastapi import FastAPI
 from fastapi.responses import JSONResponse, PlainTextResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
+from sqlalchemy import func, select
 from starlette.datastructures import Headers, MutableHeaders
 from starlette.exceptions import HTTPException
 from starlette.middleware.sessions import SessionMiddleware
@@ -20,7 +21,7 @@ from . import api, auth
 from .accounts import PluginAccounts
 from .config import Settings
 from .connectors import ConnectorService
-from .db import Database
+from .db import Database, User
 from .files import FileService
 from .plugins.loader import collect_tools, load_plugins
 from .runs import RunService
@@ -121,6 +122,18 @@ class BrowserGuard:
         await self.app(scope, receive, send_with_headers)
 
 
+async def check_moved(db: Database, settings: Settings) -> None:
+    """Don't start empty while the old database still waits to be copied. It would look like data loss."""
+    if db.engine.dialect.name == "sqlite" or not settings.sqlite_file.exists():
+        return
+    async with db.session() as session:
+        if not await session.scalar(select(func.count()).select_from(User)):
+            raise RuntimeError(
+                f"The database in DATABASE_URL is empty, but {settings.sqlite_file} has data. Copy it with "
+                "'python -m hosted_agent.copy_database', or rename that file to start afresh."
+            )
+
+
 def create_app(settings: Settings | None = None) -> FastAPI:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     settings = settings or Settings()
@@ -141,6 +154,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         await db.migrate()
+        await check_moved(db, settings)
         started = []
         try:
             for plugin in plugins:
