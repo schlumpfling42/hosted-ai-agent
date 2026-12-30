@@ -61,6 +61,8 @@ const TOOLS: Record<string, [string, string, string]> = {
   read_file: ["Reading", "Read", "a file"],
   web_search: ["Searching", "Searched", "the web"],
   read_web_page: ["Reading", "Read", "a web page"],
+  home_devices: ["Checking", "Checked", "the home"],
+  home_control: ["Controlling", "Controlled", "the home"],
   list_files: ["Looking through", "Looked through", "the files"],
 };
 

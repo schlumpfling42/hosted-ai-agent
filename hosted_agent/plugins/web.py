@@ -15,6 +15,8 @@ from ..providers.base import HistoryMessage
 from .base import Plugin, Tool, ToolContext, ToolError, tool
 
 PAGE = 15_000
+# Tools that bring nothing private into a chat. Any other plugin's tool might.
+HARMLESS = {"web_search", "read_web_page", "create_document", "create_spreadsheet", "create_presentation"}
 MAX_BYTES = 10_000_000
 HEADERS = {"User-Agent": "Mozilla/5.0 (compatible; HostedAgent/1.0)", "Accept-Language": "en,*;q=0.5"}
 
@@ -59,7 +61,7 @@ def made_up_address(arguments: dict[str, Any], history: list[HistoryMessage]) ->
     private, known, from_web = False, set(), set()
     for message in history:
         calls = [b for b in message.blocks if b["type"] == "tool_call"]
-        private = private or any("__" in c["name"] for c in calls)  # A connector's tool.
+        private = private or any(c["name"] not in HARMLESS for c in calls)
         if message.role == "assistant":
             # Models may use an id again in a later turn.
             web, other = set(), set()
@@ -76,7 +78,8 @@ def made_up_address(arguments: dict[str, Any], history: list[HistoryMessage]) ->
     if not private or _plain(arguments["url"]) in known:
         return None
     return (
-        "The agent wrote this address itself, and this chat has files or connector data in it. "
+        "The agent wrote this address itself, and this chat has private data in it, such as files or "
+        "what a plugin or connector returned. "
         "Allow it only if you see nothing private in the address."
     )
 

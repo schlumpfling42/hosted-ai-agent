@@ -21,6 +21,22 @@ plugins:
     enabled: true
   web:
     max_results: 8
+  # Home Assistant. Each person signs in with their own account there, under Connectors.
+  # home-assistant:
+  #   url: http://homeassistant.local:8123          # where the agent reaches it
+  #   public_url: https://home.example.com          # where browsers reach it, if that is another address
+  #   label: Home                                   # what the Connectors page calls it
+  #   notes: The heating is by gas. "Upstairs" means the bedrooms and the bath.
+  #   only_exposed: true        # only what is exposed to Assist in Home Assistant, and what is named below
+  #   include: [lock.*, "area:Garden"]
+  #   exclude: [switch.*_child_lock]
+  #   read_only: [switch.freezer]
+  #   ask: [switch.alarm_siren, script.*]           # besides locks, alarms, garage doors, gates, valves, sirens
+  #   devices:                  # better names, rooms and kinds than Home Assistant has
+  #     switch.wall_plug_7:
+  #       name: Reading lamp
+  #       area: Living room
+  #       kind: light
 
 # Connectors that every signed-in person can use. People can add their own in the UI.
 mcp_servers: {}

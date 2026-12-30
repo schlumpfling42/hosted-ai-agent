@@ -53,6 +53,8 @@ export type Connector = {
   label: string;
   enabled: boolean;
   shared: boolean;
+  /** A plugin that people sign in to, and not an MCP server. */
+  plugin: boolean;
   url: string | null;
   uses_oauth: boolean;
   status: "none" | "signed_in" | "expired";
