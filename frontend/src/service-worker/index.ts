@@ -1,8 +1,10 @@
 // Makes the app installable, and lets it open at once, even without a connection. It keeps only the files of the
-// app itself. Chats, files and sign-ins always come from the server and are never stored here.
+// app itself, and what other apps share until a page takes it. Chats, files and sign-ins always come from the server and
+// are never stored here.
 import { assets, immutable } from "$app/manifest";
 import { self } from "$app/service-worker";
 import { version } from "$app/env";
+import { keepShare, readShare } from "../lib/share.ts";
 
 // Other apps can share this address, so touch only what is under this path, and only this app's caches.
 const HOME = new URL("./", location.href).pathname;
@@ -42,9 +44,24 @@ async function openPage(request: Request) {
   }
 }
 
+/** Another app shares something. The manifest sends it here, and the server never sees this request. */
+async function receive(request: Request) {
+  try {
+    await keepShare(HOME, readShare(await request.formData()));
+    return Response.redirect(HOME, 303);
+  } catch (error) {
+    console.error(error);
+    return Response.redirect(`${HOME}?error=share_failed`, 303);
+  }
+}
+
 self.addEventListener("fetch", (event) => {
   const { request } = event;
   const { origin, pathname } = new URL(request.url);
+  if (request.method === "POST" && origin === location.origin && pathname === `${HOME}share`) {
+    event.respondWith(receive(request));
+    return;
+  }
   if (
     request.method !== "GET" ||
     origin !== location.origin ||

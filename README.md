@@ -127,6 +127,10 @@ Open the service's `https` address in Chrome on Android, and pick "Install app" 
 then has its own icon and opens in full screen. Browsers install apps only from an `https` address with a certificate
 that they trust.
 
+The installed app is also in Android's share menu. Share files, text or a link to it from any other app, and they wait in
+the message box of a new chat until you send them. If you installed the app before it could do this, remove it and
+install it again, or wait a few days until Chrome updates it. iPhones don't offer this to web apps.
+
 ## Write a plugin
 
 Copy [`examples/plugins/word_count.py`](examples/plugins/word_count.py) to `plugins/` and restart. A plugin is a class
