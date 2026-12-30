@@ -54,8 +54,15 @@ services:
     profiles: [speech]
     image: ghcr.io/speaches-ai/speaches:latest-cpu
     restart: unless-stopped
+    # The server doesn't download models by itself. Later starts find the model in the volume, also without internet.
+    command:
+      - sh
+      - -c
+      - >-
+        python -c 'import os, huggingface_hub as hub; hub.snapshot_download(os.environ["SPEECH_MODEL"])'
+        && exec uvicorn --factory speaches.main:create_app
     environment:
-      PRELOAD_MODELS: '["${SPEECH_MODEL:-Systran/faster-whisper-small}"]' # Downloaded at the first start.
+      SPEECH_MODEL: ${SPEECH_MODEL:-Systran/faster-whisper-small}
       WHISPER__COMPUTE_TYPE: int8
       STT_MODEL_TTL: -1 # Stays in memory, so that the first command of the day isn't slow.
       ENABLE_UI: "false"
