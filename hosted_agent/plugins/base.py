@@ -24,6 +24,17 @@ class ToolContext(Protocol):
 
     user_id: str
     conversation_id: str
+    history: list[HistoryMessage]
+    """The chat so far."""
+
+    async def account(self) -> dict[str, Any]:
+        """What finish_sign_in returned for this user. Only for an AccountPlugin. Raises SignInRequired."""
+        ...
+
+    async def ask(self, note: str) -> None:
+        """Wait until the user allows this call. Raises NotAllowed if they don't. Use this instead of `ask=`
+        when the question depends on something that the tool has to look up first."""
+        ...
 
     async def save_file(self, name: str, data: bytes, mime: str | None = None) -> StoredFile:
         """Store a generated file. The user gets a download link if you return it in ToolResult.files."""
@@ -44,6 +55,23 @@ class ToolContext(Protocol):
 
 class ToolError(Exception):
     """A failure to report to the model, in words that help it recover."""
+
+
+class SignInRequired(ToolError):
+    """The user has to sign in to the plugin's service, for the first time or again."""
+
+    def __init__(self) -> None:
+        super().__init__("The user has to sign in first, on the Connectors page. Tell them, and stop there.")
+
+
+class NotAllowed(ToolError):
+    """The user did not allow the call."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            "The user did not allow this call, so it was not made. Don't repeat it or look for a way "
+            "around it. Go on without it, or ask what they want instead."
+        )
 
 
 Handler = Callable[[ToolContext, Any], Awaitable[ToolResult | str]]
@@ -70,6 +98,8 @@ class Tool:
     """Gets the context and the checked arguments as a dict."""
     ask: Ask = False
     origin: ConnectorTool | None = None
+    plugin: str = ""
+    """The plugin that it comes from. The loader fills it in."""
 
 
 def tool(
@@ -102,6 +132,25 @@ class Plugin:
     def tools(self) -> list[Tool]:
         methods = inspect.getmembers(self, lambda m: hasattr(m, "__tool__"))
         return [_from_method(method) for _, method in methods]
+
+
+class AccountPlugin(Plugin):
+    """A plugin for a service where each user has their own account. It is listed on the Connectors page,
+    where people sign in, and its tools get the account from `context.account()`."""
+
+    label: str = ""
+    """What people know the service as."""
+
+    def sign_in_url(self, redirect_uri: str, state: str) -> str:
+        """Where to send the user. The service sends them back to redirect_uri with `code` and `state`."""
+        raise NotImplementedError
+
+    async def finish_sign_in(self, redirect_uri: str, code: str) -> dict[str, Any]:
+        """Exchange the code for what the tools need. It is stored encrypted, and must fit in JSON."""
+        raise NotImplementedError
+
+    async def sign_out(self, account: dict[str, Any]) -> None:
+        """Tell the service that the account is no longer used, if it wants to know."""
 
 
 def _from_method(method: Callable[..., Any]) -> Tool:

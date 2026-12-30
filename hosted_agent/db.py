@@ -134,6 +134,16 @@ class AllowedTool(Base):
     tool: Mapped[str] = mapped_column(String(255), primary_key=True)
 
 
+class PluginAccount(Base):
+    """A user's account at a service that a plugin works with."""
+
+    __tablename__ = "plugin_accounts"
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    plugin: Mapped[str] = mapped_column(String(100), primary_key=True)
+    secret: Mapped[str] = mapped_column(Text)
+    """What the plugin stores, encrypted with SECRET_KEY."""
+
+
 class Database:
     def __init__(self, url: str) -> None:
         self.engine: AsyncEngine = create_async_engine(url, pool_pre_ping=True)

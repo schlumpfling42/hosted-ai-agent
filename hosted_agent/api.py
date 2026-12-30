@@ -9,6 +9,7 @@ from mcp.client.oauth import OAuthError, PreRegistrationRequiredError
 from pydantic import AfterValidator, BaseModel, Field
 from sqlalchemy import delete, select
 
+from .accounts import SignInError
 from .auth import Identity, current
 from .connectors import Connector
 from .db import Conversation, Message, StoredFile, now
@@ -316,6 +317,7 @@ async def list_connectors(request: Request, me: Me) -> list[dict[str, Any]]:
             "label": c.label,
             "enabled": c.enabled,
             "shared": c.shared,
+            "plugin": c.plugin is not None,
             "url": None if c.shared else c.url,
             "uses_oauth": c.uses_oauth,
             "status": await service.status(me.user.id, c),
@@ -372,6 +374,19 @@ async def sign_in_connector(connector_id: str, request: Request, me: Me) -> dict
 @router.post("/connectors/{connector_id}/sign-out", status_code=204)
 async def sign_out_connector(connector_id: str, request: Request, me: Me) -> None:
     await request.app.state.connectors.sign_out(me.user.id, await _connector(request, me, connector_id))
+
+
+@router.get("/connectors/plugins/{plugin}/callback")
+async def plugin_callback(
+    plugin: str, request: Request, me: Me, code: str = "", state: str = ""
+) -> RedirectResponse:
+    page = f"{request.app.state.settings.base_path}/connectors"
+    try:
+        accounts = request.app.state.connectors.accounts
+        await accounts.finish_sign_in(me.user.id, me.session_id, plugin, code, state)
+    except SignInError:
+        return RedirectResponse(f"{page}?error=connector_failed", 303)
+    return RedirectResponse(page, 303)
 
 
 @router.get("/connectors/oauth/{kind}/{issuer}/callback")

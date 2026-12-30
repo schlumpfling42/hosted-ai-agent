@@ -17,7 +17,7 @@
 
   const STATUS = { none: "", signed_in: "Signed in", expired: "Sign-in expired" };
   const hint = (c: Connector) => {
-    const parts = [c.shared ? "Shared" : c.url, STATUS[c.status]].filter(Boolean).join(", ");
+    const parts = [c.plugin ? "Plugin, with your own account" : c.shared ? "Shared" : c.url, STATUS[c.status]].filter(Boolean).join(", ");
     return c.allowed_tools.length ? `${parts}. Used without asking: ${c.allowed_tools.join(", ")}` : parts;
   };
 

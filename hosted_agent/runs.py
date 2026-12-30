@@ -15,10 +15,10 @@ from referencing.exceptions import Unresolvable
 from sqlalchemy import func, select
 
 from .config import ModelConfig, Settings
-from .connectors import ConnectorService
+from .connectors import ConnectorService, Notice
 from .db import Conversation, Database, Message, new_id, now
 from .files import ConversationFiles, FileService
-from .plugins.base import ConnectorTool, Tool, ToolError, ToolResult
+from .plugins.base import ConnectorTool, NotAllowed, SignInRequired, Tool, ToolError, ToolResult
 from .providers import create_provider
 from .providers.base import (
     HistoryMessage,
@@ -35,10 +35,6 @@ logger = logging.getLogger(__name__)
 MAX_RESULT = 100_000
 KEEP_SECONDS = 600
 APPROVAL_SECONDS = 12 * 3600
-NOT_ALLOWED = (
-    "The user did not allow this call, so it was not made. Don't repeat it or look for a way around it. "
-    "Go on without it, or ask what they want instead."
-)
 DRAFT_STEP = 100  # Characters between two progress events, because every event is kept in memory.
 
 
@@ -95,6 +91,37 @@ class Run:
                 await asyncio.wait_for(changed.wait(), 15)
             except TimeoutError:
                 yield None
+
+
+class CallContext(ConversationFiles):
+    """The ToolContext of one tool call."""
+
+    def __init__(
+        self,
+        service: "RunService",
+        run: Run,
+        tool: Tool,
+        history: list[HistoryMessage],
+        call: dict[str, Any],
+    ) -> None:
+        super().__init__(service.files, run.user_id, run.conversation_id)
+        self.history = history
+        self.limit = asyncio.timeout(service.settings.tool_timeout_seconds)
+        self._service, self._run, self._tool, self._call = service, run, tool, call
+
+    async def account(self) -> dict[str, Any]:
+        account = await self._service.connectors.accounts.get(self.user_id, self._tool.plugin)
+        if account is None:
+            raise SignInRequired
+        return account
+
+    async def ask(self, note: str) -> None:
+        self.limit.reschedule(None)  # The time limit is for the tool, not for the user.
+        allowed = await self._run.ask(self._call, note, None)
+        seconds = self._service.settings.tool_timeout_seconds
+        self.limit.reschedule(asyncio.get_running_loop().time() + seconds)
+        if not allowed:
+            raise NotAllowed
 
 
 class RunService:
@@ -227,7 +254,8 @@ class RunService:
         async with self.connectors.open(run.user_id) as opened:
             for notice in opened.notices:
                 run.emit("connector", **asdict(notice))
-            tools = {**self.tools, **opened.tools}
+            own = {n: t for n, t in self.tools.items() if t.plugin not in opened.plugins_off}
+            tools = {**own, **opened.tools}
             specs = [ToolSpec(t.name, t.description, t.schema) for _, t in sorted(tools.items())]
 
             for _ in range(self.settings.max_steps):
@@ -266,9 +294,7 @@ class RunService:
                     return
                 if turn.stop == "tool_use":
                     calls = [b for b in turn.blocks if b["type"] == "tool_call"]
-                    results = await asyncio.gather(
-                        *(self._call(run, tools, context, history, c) for c in calls)
-                    )
+                    results = await asyncio.gather(*(self._call(run, tools, history, c) for c in calls))
                     await self.add_message(run.conversation_id, "tool", results)
                     history.append(HistoryMessage("tool", results))
             raise ProviderError(f"Stopped after {self.settings.max_steps} steps. Send a message to continue.")
@@ -277,7 +303,6 @@ class RunService:
         self,
         run: Run,
         tools: dict[str, Tool],
-        context: ConversationFiles,
         history: list[HistoryMessage],
         call: dict[str, Any],
     ) -> dict[str, Any]:
@@ -288,9 +313,9 @@ class RunService:
         elif problem := invalid_input(tool.schema, call["input"]):
             result = ToolResult(f"The arguments don't match the tool's schema: {problem}", is_error=True)
         elif await self._allowed(run, tool, history, call):
-            result = await self._run_tool(tool, context, call)
+            result, denied = await self._run_tool(run, tool, history, call)
         else:
-            result, denied = ToolResult(NOT_ALLOWED, is_error=True), True
+            result, denied = ToolResult(str(NotAllowed()), is_error=True), True
         text = result.text
         if len(text) > MAX_RESULT:
             text = f"{text[:MAX_RESULT]}\n\n[Cut off: showing {MAX_RESULT} of {len(text)} characters]"
@@ -321,18 +346,30 @@ class RunService:
                 return True
         return await run.ask(call, note, tool.origin)
 
-    async def _run_tool(self, tool: Tool, context: ConversationFiles, call: dict[str, Any]) -> ToolResult:
+    async def _run_tool(
+        self, run: Run, tool: Tool, history: list[HistoryMessage], call: dict[str, Any]
+    ) -> tuple[ToolResult, bool]:
+        """Returns the result, and whether the user refused the call."""
+        context = CallContext(self, run, tool, history, call)
         try:
-            async with asyncio.timeout(self.settings.tool_timeout_seconds):
+            async with context.limit:
                 result = await tool.run(context, call["input"])
-            return ToolResult(result) if isinstance(result, str) else result
+            return ToolResult(result) if isinstance(result, str) else result, False
         except TimeoutError:
-            return ToolResult("The tool took too long and was stopped.", is_error=True)
+            return ToolResult("The tool took too long and was stopped.", is_error=True), False
         except ToolError as exc:
-            return ToolResult(str(exc), is_error=True)
+            if isinstance(exc, SignInRequired) and (
+                plugin := self.connectors.accounts.plugins.get(tool.plugin)
+            ):
+                await self.connectors.accounts.forget(run.user_id, tool.plugin)
+                notice = Notice(
+                    f"plugin:{plugin.name}", plugin.label or plugin.name, "sign_in", "Sign in to use it."
+                )
+                run.emit("connector", **asdict(notice))
+            return ToolResult(str(exc), is_error=True), isinstance(exc, NotAllowed)
         except Exception as exc:
             logger.exception("Tool %s failed", tool.name)
-            return ToolResult(f"The tool failed: {type(exc).__name__}: {exc}", is_error=True)
+            return ToolResult(f"The tool failed: {type(exc).__name__}: {exc}", is_error=True), False
 
 
 def invalid_input(schema: dict[str, Any], value: Any) -> str | None:

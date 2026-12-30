@@ -31,6 +31,7 @@ from mcp.client.oauth import (
 from mcp.client.streamable_http import streamable_http_client
 from sqlalchemy import delete, select
 
+from .accounts import PluginAccounts
 from .config import McpServerConfig, Settings
 from .db import AllowedTool, ConnectorPreference, Database, UserConnector
 from .network import PublicOnlyTransport
@@ -48,14 +49,16 @@ class Connector:
     url: str | None = None
     config: McpServerConfig | None = None
     """Set for the operator's connectors, and None for the user's own."""
+    plugin: str | None = None
+    """Set if this is a plugin that people sign in to, and not an MCP server."""
 
     @property
     def shared(self) -> bool:
-        return self.config is not None
+        return self.config is not None or self.plugin is not None
 
     @property
     def uses_oauth(self) -> bool:
-        return self.url is not None and not (self.config and self.config.headers)
+        return self.plugin is not None or self.url is not None and not (self.config and self.config.headers)
 
 
 @dataclass
@@ -71,11 +74,14 @@ class Notice:
 class OpenConnectors:
     tools: dict[str, Tool] = field(default_factory=dict)
     notices: list[Notice] = field(default_factory=list)
+    plugins_off: set[str] = field(default_factory=set)
+    """Plugins that the user has switched off."""
 
 
 class ConnectorService:
-    def __init__(self, db: Database, settings: Settings) -> None:
+    def __init__(self, db: Database, settings: Settings, accounts: PluginAccounts) -> None:
         self.db = db
+        self.accounts = accounts
         self.settings = settings
         self.servers = settings.app.mcp_servers
         self.private_ok = settings.allow_private_user_connectors
@@ -127,6 +133,11 @@ class ConnectorService:
         shared = [
             Connector(name, c.label or name, enabled.get(name, c.enabled_by_default), c.url, c)
             for name, c in self.servers.items()
+        ]
+        # A name in config.yaml can't have a colon, so these ids are free.
+        shared += [
+            Connector(f"plugin:{name}", p.label or name, enabled.get(f"plugin:{name}", True), plugin=name)
+            for name, p in self.accounts.plugins.items()
         ]
         return shared + [Connector(c.id, c.label, enabled.get(c.id, True), c.url) for c in own]
 
@@ -202,11 +213,15 @@ class ConnectorService:
         """none (no sign-in stored or needed), signed_in or expired"""
         if not connector.uses_oauth:
             return "none"
+        if connector.plugin:
+            return "signed_in" if await self.accounts.get(user_id, connector.plugin) else "none"
         state = (await self._auth(user_id, connector).status()).state
         return {"authorized": "signed_in", "expired": "expired"}.get(state, "none")
 
     async def start_sign_in(self, user_id: str, session_id: str, connector: Connector) -> str:
         """Returns the address to send the user to."""
+        if connector.plugin:
+            return self.accounts.start_sign_in(user_id, session_id, connector.plugin)
         request = await self._auth(user_id, connector).start_authorization(session_id=session_id)
         return request.url
 
@@ -217,7 +232,9 @@ class ConnectorService:
         return result.account or ""
 
     async def sign_out(self, user_id: str, connector: Connector) -> None:
-        if connector.uses_oauth:
+        if connector.plugin:
+            await self.accounts.sign_out(user_id, connector.plugin)
+        elif connector.uses_oauth:
             await self._auth(user_id, connector).delete_tokens()
 
     # --- Using connectors ---
@@ -225,12 +242,13 @@ class ConnectorService:
     @asynccontextmanager
     async def open(self, user_id: str) -> AsyncIterator[OpenConnectors]:
         """Connect to the user's enabled servers for one run. One that fails becomes a notice."""
+        connectors = await self.list_for(user_id)
         connections = [
             _Connection(c, lambda c=c: self._client(user_id, c))
-            for c in await self.list_for(user_id)
-            if c.enabled
+            for c in connectors
+            if c.enabled and not c.plugin
         ]
-        opened = OpenConnectors()
+        opened = OpenConnectors(plugins_off={c.plugin for c in connectors if c.plugin and not c.enabled})
         try:
             await asyncio.gather(*(c.start() for c in connections))
             for connection in connections:

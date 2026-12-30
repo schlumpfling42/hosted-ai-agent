@@ -12,7 +12,7 @@ dependencies = [
   "cryptography>=45",
   "fastapi>=0.170,<1",
   "greenlet>=3",
-  "httpx2>=2.18,<3",
+  "httpx2[ws]>=2.18,<3",
   "itsdangerous>=2.2",
   "jsonschema>=4.23",
   "markdown-it-py>=4",
@@ -41,6 +41,7 @@ dev = ["pytest>=9", "pytest-asyncio>=1.5", "ruff>=0.14"]
 files = "hosted_agent.plugins.files:FilesPlugin"
 documents = "hosted_agent.plugins.documents:DocumentsPlugin"
 web = "hosted_agent.plugins.web:WebPlugin"
+home-assistant = "hosted_agent.plugins.home_assistant:HomeAssistantPlugin"
 
 [build-system]
 requires = ["hatchling"]

@@ -5,6 +5,7 @@ import inspect
 import logging
 import re
 import sys
+from dataclasses import replace
 from importlib.metadata import entry_points
 from pathlib import Path
 from typing import Any
@@ -46,7 +47,7 @@ def collect_tools(plugins: list[Plugin]) -> dict[str, Tool]:
                 raise ValueError(f"Plugin {plugin.name!r}: invalid tool name {item.name!r}")
             if item.name in tools:
                 raise ValueError(f"Two plugins define the tool {item.name!r}")
-            tools[item.name] = item
+            tools[item.name] = replace(item, plugin=plugin.name)
     return tools
 
 

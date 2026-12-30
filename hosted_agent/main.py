@@ -18,6 +18,7 @@ from starlette.exceptions import HTTPException
 from starlette.middleware.sessions import SessionMiddleware
 
 from . import api, auth
+from .accounts import PluginAccounts
 from .config import Settings
 from .connectors import ConnectorService
 from .db import Database, User
@@ -147,7 +148,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         settings.max_storage_mb_per_user * 1_000_000,
     )
     plugins = load_plugins(settings.plugins_dir, settings.app.plugins)
-    connectors = ConnectorService(db, settings)
+    connectors = ConnectorService(db, settings, PluginAccounts(db, settings, plugins))
     runs = RunService(db, settings, files, connectors, collect_tools(plugins))
 
     @asynccontextmanager

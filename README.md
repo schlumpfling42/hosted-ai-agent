@@ -11,6 +11,7 @@ sign in with Google, chat with an agent, and give it files, plugins and connecto
   PowerPoint) and web search are built in.
 - **Web search:** through your own [SearXNG](https://docs.searxng.org), which comes with the Docker setup. The agent can
   read the pages that it finds.
+- **Home Assistant:** find and control the devices in your home, with each person's own account.
 - **Connectors:** MCP servers, with an OAuth sign-in for each person. The operator can share some, and people can add
   their own.
 - **Models:** any server that speaks the OpenAI chat completions API, such as llama.cpp, Ollama or vLLM.
@@ -48,6 +49,19 @@ under `search.formats` in its settings.
 SearXNG asks public search engines, which can block an address that searches a lot. To choose engines, edit
 [`searxng/settings.yml`](searxng/settings.yml). The agent reads only public `https` pages, never your private network.
 See also [what the agent asks first](#what-the-agent-asks-first).
+
+### Home Assistant
+
+Add a `home-assistant` section under `plugins` in `config.yaml`. Only `url` is required. See
+[`config.example.yaml`](config.example.yaml) for the settings that describe your home: which devices the agent may see,
+which it may only read, which it has to ask about, and better names for them. A pattern is an id with `*` in it, or
+`area:` and the name of a room.
+
+Everyone then signs in to Home Assistant on the Connectors page, and the agent has the rights of that account. It never
+sees the password. To take the access away, press "Sign out" there, or remove the agent in your Home Assistant profile.
+
+`url` can be a private address. From Docker, a Home Assistant on the same machine is at
+`http://host.docker.internal:8123`, if the machine's firewall lets containers in.
 
 ### Google sign-in
 
@@ -100,6 +114,9 @@ Copy [`examples/plugins/word_count.py`](examples/plugins/word_count.py) to `plug
 with methods marked `@tool`. Each takes a context, which can read and save files in the current chat, and a pydantic
 model that describes the arguments. Settings under `plugins: <name>:` in `config.yaml` arrive in `self.config`.
 
+A plugin for a service where people have their own accounts extends `AccountPlugin`. It then appears on the Connectors
+page, where people sign in. See [`home_assistant.py`](hosted_agent/plugins/home_assistant.py).
+
 Plugins run inside the service with all of its rights, so install only code that you trust.
 
 ## Connectors
@@ -118,9 +135,12 @@ Tokens are encrypted with `SECRET_KEY`. If you change it, everyone has to sign i
 - **Connector tools:** the agent asks in the chat before each call, and shows what it is about to send. "Always
   allow" stops the question for that tool, and "Ask again" on the Connectors page brings it back.
 - **Web pages:** a page can try to talk the agent into putting private data into an address. So the agent asks before it
-  opens an address that it wrote itself, in any chat with files or connector data. It doesn't ask for addresses that you
+  opens an address that it wrote itself, in any chat with files, or data from connectors and most plugins. It doesn't ask for addresses that you
   or a search result gave it.
-- **Plugins:** `@tool(..., ask=True)` makes the agent ask before each call.
+- **Your home:** the agent asks before it unlocks, disarms, or opens a garage door, a gate or a valve, and before
+  anything under `ask` in the settings. After it has used the web or a connector in a chat, it asks before every action
+  in your home.
+- **Plugins:** `@tool(..., ask=True)` makes the agent ask before each call, and `context.ask()` in the middle of one.
 
 A question waits up to 12 hours, also with the page closed. Restarting the service ends the answer that it belongs to.
 What the agent searches for goes to public search engines without a question.
@@ -135,6 +155,7 @@ What the agent searches for goes to public search engines without a question.
 | `runs.py` | The agent loop, streaming, stopping |
 | `providers/` | One file for each kind of model API |
 | `connectors.py`, `network.py` | MCP servers, their OAuth, and the private-address check |
+| `accounts.py` | Sign-ins to the services that plugins work with |
 | `files.py` | File storage and text extraction |
 | `plugins/` | The plugin interface, the loader, and the built-in plugins |
 
