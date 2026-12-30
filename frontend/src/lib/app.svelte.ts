@@ -1,6 +1,8 @@
 import { SvelteSet } from "svelte/reactivity";
 import { api, ApiError, upload, type ChatSummary, type Config, type StoredFile } from "./api.ts";
+import { at } from "./at.ts";
 import { isImage, downloadUrl } from "./format.ts";
+import { takeShares } from "./share.ts";
 
 export type Attachment = {
   key: string;
@@ -114,6 +116,15 @@ class App {
     }
     this.chats = chats;
   };
+
+  /** Puts what other apps shared into the message box of a new chat. Returns whether there was anything. */
+  async receiveShares() {
+    const { files, text } = await takeShares(at("/"));
+    const draft = this.draft("/");
+    if (text) draft.text = draft.text.trim() ? `${draft.text.trimEnd()}\n${text}` : text;
+    void draft.upload(files); // Shows its own errors.
+    return files.length > 0 || text !== "";
+  }
 
   setTheme(theme: Theme) {
     this.theme = theme;

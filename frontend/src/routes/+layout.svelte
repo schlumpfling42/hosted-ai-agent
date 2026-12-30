@@ -3,7 +3,7 @@
   import "@fontsource-variable/instrument-sans";
   import "../app.css";
   import { fade, fly } from "svelte/transition";
-  import { afterNavigate, onNavigate } from "$app/navigation";
+  import { afterNavigate, goto, onNavigate } from "$app/navigation";
   import { page } from "$app/state";
   import { prefersReducedMotion } from "svelte/motion";
   import { app } from "#lib/app.svelte.ts";
@@ -53,9 +53,18 @@
     };
   });
 
+  // Runs after the sign-in, so what was shared before it isn't lost.
+  $effect(() => {
+    if (!app.config) return;
+    app.act(async () => {
+      if ((await app.receiveShares()) && page.url.pathname !== at("/")) await goto(at("/"));
+    });
+  });
+
   const ERRORS: Record<string, string> = {
     not_allowed: "That Google account isn't allowed to use this service.",
     sign_in_failed: "The Google sign-in didn't finish. Please try again.",
+    share_failed: "What you shared didn't arrive. Please attach it here instead.",
     connector_failed: "The connector sign-in didn't finish. Please try again.",
   };
   const error = $derived(ERRORS[page.url.searchParams.get("error") ?? ""]);
