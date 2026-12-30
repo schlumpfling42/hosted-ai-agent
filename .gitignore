@@ -7,5 +7,7 @@ dist/
 /hosted_agent/static/
 data/
 .env
+.env.*
+!.env.example
 config.yaml
 /plugins/

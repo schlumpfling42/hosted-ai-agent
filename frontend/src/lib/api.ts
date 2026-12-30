@@ -1,3 +1,5 @@
+import { at } from "./at.ts";
+
 export type FileInfo = { id: string; name: string; size: number };
 export type StoredFile = FileInfo & { mime: string; origin: string; created_at: string };
 
@@ -76,7 +78,7 @@ const failure = (status: number, detail: unknown) =>
   new ApiError(status, typeof detail === "string" ? detail : `The request failed (${status})`);
 
 export async function api<T = void>(path: string, { method = "GET", body }: Options = {}): Promise<T> {
-  const response = await fetch(path, {
+  const response = await fetch(at(path), {
     method,
     headers: body ? { "Content-Type": "application/json" } : {},
     body: body ? JSON.stringify(body) : undefined,
@@ -92,7 +94,7 @@ export async function api<T = void>(path: string, { method = "GET", body }: Opti
 export function upload(file: File, onprogress: (done: number) => void): Promise<StoredFile> {
   return new Promise((resolve, reject) => {
     const request = new XMLHttpRequest();
-    request.open("POST", `/api/files?filename=${encodeURIComponent(file.name)}`);
+    request.open("POST", at(`/api/files?filename=${encodeURIComponent(file.name)}`));
     request.responseType = "json";
     request.upload.onprogress = (event) => onprogress(event.loaded / (event.total || 1));
     request.onerror = () => reject(new Error("The upload was interrupted"));

@@ -10,6 +10,7 @@ import {
   type ToolResult,
 } from "./api.ts";
 import { app, type Attachment } from "./app.svelte.ts";
+import { at } from "./at.ts";
 import { describeTool } from "./format.ts";
 
 /** Times are the server's clock in seconds. They are only known for runs that were followed live. */
@@ -144,7 +145,7 @@ export class Chat {
     this.finished = false;
     this.#skew = Infinity;
     this.#act("thinking", "Getting started");
-    const source = (this.#source = new EventSource(`/api/runs/${runId}/events`));
+    const source = (this.#source = new EventSource(at(`/api/runs/${runId}/events`)));
     source.onmessage = ({ data }) => this.#handle(JSON.parse(data));
     source.onerror = () => {
       // The browser reconnects by itself, unless the server answered that the run is gone.

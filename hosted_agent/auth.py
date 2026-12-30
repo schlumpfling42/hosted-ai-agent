@@ -64,7 +64,7 @@ async def current(request: Request) -> Identity:
 async def sign_in(request: Request, subject: str, email: str, name: str) -> Response:
     settings: Settings = request.app.state.settings
     if not settings.may_sign_in(email):
-        return RedirectResponse("/?error=not_allowed", 303)
+        return RedirectResponse(f"{settings.base_path}/?error=not_allowed", 303)
     token = secrets.token_urlsafe(32)
     async with request.app.state.db.session.begin() as session:
         user = await session.scalar(select(User).where(User.subject == subject))
@@ -82,11 +82,12 @@ async def sign_in(request: Request, subject: str, email: str, name: str) -> Resp
                 expires_at=now() + timedelta(days=settings.session_days),
             )
         )
-    response = RedirectResponse("/", 303)
+    response = RedirectResponse(f"{settings.base_path}/", 303)
     response.set_cookie(
         COOKIE,
         token,
         max_age=settings.session_days * 86400,
+        path=settings.base_path or "/",
         httponly=True,
         secure=settings.secure_cookies,
         samesite="lax",
@@ -116,13 +117,14 @@ async def login(request: Request) -> Response:
 
 @router.get("/auth/callback")
 async def callback(request: Request) -> Response:
+    settings: Settings = request.app.state.settings
     try:
         token = await request.app.state.google.google.authorize_access_token(request)
     except OAuthError:
-        return RedirectResponse("/?error=sign_in_failed", 303)
+        return RedirectResponse(f"{settings.base_path}/?error=sign_in_failed", 303)
     claims = token.get("userinfo") or {}
     if not claims.get("sub") or not claims.get("email") or claims.get("email_verified") is not True:
-        return RedirectResponse("/?error=not_allowed", 303)
+        return RedirectResponse(f"{settings.base_path}/?error=not_allowed", 303)
     return await sign_in(request, f"google:{claims['sub']}", claims["email"], claims.get("name", ""))
 
 
@@ -130,7 +132,7 @@ async def callback(request: Request) -> Response:
 async def logout(request: Request, response: Response, me: Identity = Depends(current)) -> None:
     async with request.app.state.db.session.begin() as session:
         await session.execute(delete(LoginSession).where(LoginSession.id == me.session_id))
-    response.delete_cookie(COOKIE)
+    response.delete_cookie(COOKIE, path=request.app.state.settings.base_path or "/")
 
 
 @router.get("/api/me")

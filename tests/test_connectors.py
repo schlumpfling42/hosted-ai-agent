@@ -3,6 +3,7 @@ import sys
 import httpx2
 import pytest
 
+from hosted_agent import main
 from hosted_agent.connectors import tool_name
 from hosted_agent.network import PublicOnlyTransport, is_public
 
@@ -61,6 +62,39 @@ async def test_connector_with_oauth(agent, model, notes):
 
     await agent.call("DELETE", f"/api/connectors/{connector}", 204)
     assert await agent.call("GET", "/api/connectors") == []
+
+
+async def test_running_under_a_path(make_agent, model, notes, monkeypatch, tmp_path):
+    (tmp_path / "index.html").write_text('<link href="/agent/manifest.webmanifest" />')
+    monkeypatch.setattr(main, "STATIC", tmp_path)
+    with pytest.raises(ValueError, match="Build it again"):
+        async with make_agent():
+            pass
+
+    port = free_port()
+    url = f"http://127.0.0.1:{port}"
+    async with make_agent(
+        port=port, base_url=f"{url}/agent/", sign_in=False, dev_login_email="a@b.c"
+    ) as agent:
+        assert (await agent.http.get("/healthz")).status_code == 200
+        assert (await agent.http.get("/agent")).headers["location"] == "/agent/"
+        response = await agent.http.get("/agent/auth/login")
+        assert response.headers["location"] == "/agent/"
+        assert "path=/agent;" in response.headers["set-cookie"].lower()
+        assert (await agent.http.get("/agent/chat/x")).text.startswith("<link")
+        assert (await agent.http.get("/agent/api/nothing")).status_code == 404
+
+        agent.http.base_url = f"{url}/agent"
+        agent.http.headers["Origin"] = url
+        connector = await add(agent, notes.mcp)
+        sign_in = (await agent.call("POST", f"/api/connectors/{connector}/sign-in"))["url"]
+        async with httpx2.AsyncClient() as browser:
+            back = (await browser.get(sign_in)).headers["location"]
+        assert back.startswith(f"{url}/agent/api/connectors/oauth/")
+        assert (await agent.http.get(back)).headers["location"] == "/agent/connectors"
+        assert (await agent.call("GET", "/api/connectors"))[0]["status"] == "signed_in"
+        await agent.call("POST", "/auth/logout", 204)
+        await agent.call("GET", "/api/me", 401)
 
 
 async def test_shared_connectors_and_switching_off(make_agent, model):

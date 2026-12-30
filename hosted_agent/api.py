@@ -377,9 +377,10 @@ async def connector_callback(kind: str, issuer: str, request: Request, me: Me) -
     if kind not in request.app.state.connectors.apps:
         raise HTTPException(404)
     # Behind a proxy, the request's own scheme and host are not the ones that the browser used.
-    url = f"{request.app.state.settings.base_url}{request.url.path}?{request.url.query}"
+    settings = request.app.state.settings
+    url = f"{settings.origin}{request.url.path}?{request.url.query}"
     try:
         await request.app.state.connectors.finish_sign_in(kind, url, me.user.id, me.session_id)
     except OAuthError:
-        return RedirectResponse("/connectors?error=connector_failed", 303)
-    return RedirectResponse("/connectors", 303)
+        return RedirectResponse(f"{settings.base_path}/connectors?error=connector_failed", 303)
+    return RedirectResponse(f"{settings.base_path}/connectors", 303)

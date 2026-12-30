@@ -4,6 +4,7 @@
   import { goto } from "$app/navigation";
   import { api } from "./api.ts";
   import { app } from "./app.svelte.ts";
+  import { at } from "./at.ts";
   import { forget, type Chat } from "./chat.svelte.ts";
   import Composer from "./Composer.svelte";
   import Icon from "./Icon.svelte";
@@ -48,7 +49,7 @@
     from.text = "";
     from.files = [];
     try {
-      await chat.send(text, files, (id) => goto(`/chat/${id}`, { replace: true, reset: false }));
+      await chat.send(text, files, (id) => goto(at(`/chat/${id}`), { replace: true, reset: false }));
     } catch (error) {
       from.text ||= text;
       if (!from.files.length) from.files = files;
@@ -82,7 +83,7 @@
     const id = chat.id!;
     app.chats = app.chats.filter((c) => c.id !== id);
     try {
-      await goto("/");
+      await goto(at("/"));
       await api(`/api/conversations/${id}`, { method: "DELETE" });
       forget(id);
     } finally {

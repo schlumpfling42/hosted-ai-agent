@@ -4,6 +4,7 @@
   import { invalidate } from "$app/navigation";
   import { api, type LoginSession } from "#lib/api.ts";
   import { app } from "#lib/app.svelte.ts";
+  import { at } from "#lib/at.ts";
   import { browserName, when } from "#lib/format.ts";
   import { quick, shuffle } from "#lib/motion.ts";
   import Panel from "#lib/Panel.svelte";
@@ -15,7 +16,7 @@
   async function signOut(session: LoginSession) {
     if (session.current) {
       await api("/auth/logout", { method: "POST" });
-      location.assign("/"); // Loads the app again, so that nothing of this person stays in memory.
+      location.assign(at("/")); // Loads the app again, so that nothing of this person stays in memory.
       return;
     }
     await api(`/api/login-sessions/${session.id}`, { method: "DELETE" });

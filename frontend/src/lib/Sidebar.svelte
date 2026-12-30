@@ -2,6 +2,7 @@
   import { flip } from "svelte/animate";
   import { slide } from "svelte/transition";
   import { page } from "$app/state";
+  import { at } from "./at.ts";
   import { app, type Theme } from "./app.svelte.ts";
   import Bot from "./Bot.svelte";
   import { dayGroup } from "./format.ts";
@@ -36,7 +37,7 @@
     { theme: "auto", icon: "auto", label: "Same as device" },
     { theme: "dark", icon: "moon", label: "Dark" },
   ];
-  const current = (path: string) => (page.url.pathname === path ? "page" : undefined);
+  const current = (path: string) => (page.url.pathname === at(path) ? "page" : undefined);
 
   function onkeydown(event: KeyboardEvent) {
     if (!(event.ctrlKey || event.metaKey) || event.key !== "k") return;
@@ -49,7 +50,7 @@
 <svelte:window {onkeydown} />
 
 <div class="brand"><Bot size={30} /> Agent</div>
-<a class="button primary" href="/"><Icon name="plus" /> New chat</a>
+<a class="button primary" href={at("/")}><Icon name="plus" /> New chat</a>
 <label class="search">
   <Icon name="search" size={17} />
   <input
@@ -66,7 +67,7 @@
   {#each rows as { key, heading, chat } (key)}
     <li transition:slide={quick()} animate:flip={shuffle()}>
       {#if chat}
-        <a class="row" href="/chat/{chat.id}" aria-current={current(`/chat/${chat.id}`)}>
+        <a class="row" href={at(`/chat/${chat.id}`)} aria-current={current(`/chat/${chat.id}`)}>
           <span>{chat.title}</span>
           {#if chat.waiting}
             <em>Asks you</em>
@@ -86,7 +87,7 @@
 </ul>
 
 {#each PAGES as { path, icon, label } (path)}
-  <a class="row" href={path} aria-current={current(path)}><Icon name={icon} /> {label}</a>
+  <a class="row" href={at(path)} aria-current={current(path)}><Icon name={icon} /> {label}</a>
 {/each}
 {#if app.installPrompt}
   <button class="ghost row install" onclick={() => app.act(() => app.install())}>

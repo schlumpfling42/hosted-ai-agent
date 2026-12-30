@@ -40,9 +40,10 @@ OpenAI's newer Responses API.
 
 ### Web search
 
-With Docker Compose, search works by itself: SearXNG runs next to the agent. If you run the agent outside Docker, start
-only SearXNG with `docker compose up -d searxng`, and set `SEARXNG_URL=http://localhost:8888` in `.env`. You can also
-point it at another SearXNG that has `json` under `search.formats` in its settings.
+With `COMPOSE_PROFILES=searxng` in `.env`, Docker Compose runs SearXNG next to the agent. If you run the agent outside
+Docker, start only SearXNG with `docker compose up -d searxng`, and set `SEARXNG_URL=http://localhost:8888` in `.env`.
+To use a SearXNG that you already have, set `SEARXNG_URL` to its address and remove `COMPOSE_PROFILES`. It needs `json`
+under `search.formats` in its settings.
 
 SearXNG asks public search engines, which can block an address that searches a lot. To choose engines, edit
 [`searxng/settings.yml`](searxng/settings.yml). The agent reads only public `https` pages, never your private network.
@@ -64,12 +65,27 @@ docker compose up -d --build
 a reverse proxy with HTTPS in front, and set `BASE_URL` to the public address. Google requires HTTPS for any address
 except localhost.
 
+The service can share an address with other apps, under a path such as `https://example.com/agent`. Put the path in
+`BASE_URL`, build again, and let the proxy pass the path on unchanged. For nginx, inside the `server` block:
+
+```
+location /agent/ {
+    proxy_pass http://127.0.0.1:8000;  # Without a path or a slash at the end.
+    proxy_http_version 1.1;
+    proxy_set_header Host $host;
+    proxy_buffering off;               # Answers appear while they are written.
+    proxy_request_buffering off;
+    client_max_body_size 60m;          # A little more than MAX_UPLOAD_MB.
+}
+```
+
+Apps on one address can reach each other in the browser, so share it only with apps that you trust.
+
 ### Install it on a phone
 
 Open the service's `https` address in Chrome on Android, and pick "Install app" in the menu of the page or of Chrome. It
 then has its own icon and opens in full screen. Browsers install apps only from an `https` address with a certificate
-that they trust. The service needs an address of its own, such as `https://agent.example.com` or
-`https://example.com:8443`, and can't share one under a path such as `/agent`.
+that they trust.
 
 ## Write a plugin
 

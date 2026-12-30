@@ -1,3 +1,5 @@
+import { at } from "./at.ts";
+
 export const size = (n: number) =>
   n < 1e6 ? `${Math.max(1, Math.round(n / 1e3))} KB` : `${(n / 1e6).toFixed(1)} MB`;
 
@@ -11,7 +13,7 @@ export function duration(seconds: number) {
 
 export const isImage = (mime = "") => /^image\/(png|jpeg|gif|webp)$/.test(mime);
 
-export const downloadUrl = (id: string) => `/api/files/${id}/content`;
+export const downloadUrl = (id: string) => at(`/api/files/${id}/content`);
 
 /** Heads the chat list with Today, Yesterday and so on. */
 export function dayGroup(date: string, now = new Date()) {

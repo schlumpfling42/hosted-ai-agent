@@ -128,13 +128,22 @@ class Settings(BaseSettings):
     def _check(self) -> Self:
         self.base_url = self.base_url.rstrip("/")
         parts = urlsplit(self.base_url)
-        if parts.scheme not in ("http", "https") or not parts.hostname or parts.path:
-            raise ValueError("BASE_URL must look like https://agent.example.com")
+        if parts.scheme not in ("http", "https") or not parts.hostname or parts.query or parts.fragment:
+            raise ValueError("BASE_URL must look like https://agent.example.com or https://example.com/agent")
         if self.dev_login_email and parts.hostname not in ("localhost", "127.0.0.1"):
             raise ValueError("DEV_LOGIN_EMAIL only works while BASE_URL is localhost")
         if not self.database_url:
             self.database_url = f"sqlite+aiosqlite:///{(self.data_dir / 'agent.db').as_posix()}"
         return self
+
+    @property
+    def base_path(self) -> str:
+        """The path that the service runs under, such as /agent, or an empty string."""
+        return urlsplit(self.base_url).path
+
+    @property
+    def origin(self) -> str:
+        return self.base_url.removesuffix(self.base_path)
 
     @property
     def secure_cookies(self) -> bool:

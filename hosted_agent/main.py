@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI
-from fastapi.responses import JSONResponse, PlainTextResponse, Response
+from fastapi.responses import JSONResponse, PlainTextResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from starlette.datastructures import Headers, MutableHeaders
 from starlette.exceptions import HTTPException
@@ -66,6 +66,34 @@ class WebPages(StaticFiles):
         return response
 
 
+class BasePath:
+    """Lets the service run under a path. A proxy passes the path on, and Starlette then skips it."""
+
+    def __init__(self, app: Any, path: str) -> None:
+        self.app = app
+        self.path = path
+
+    async def __call__(self, scope: Any, receive: Any, send: Any) -> None:
+        if scope["type"] == "http" and self.path:
+            if scope["path"] == self.path:
+                return await RedirectResponse(f"{self.path}/", 308)(scope, receive, send)
+            if scope["path"].startswith(f"{self.path}/"):
+                scope = {**scope, "root_path": self.path}
+        await self.app(scope, receive, send)
+
+
+def check_build(static: Path, base_path: str) -> None:
+    """The web UI has the path built in, so say so if it was built for another one."""
+    with suppress(FileNotFoundError):
+        page = (static / "index.html").read_text("utf-8")
+        found = re.search(r'href="([^"]*)/manifest\.webmanifest"', page)
+        if found and found[1] != base_path:
+            raise ValueError(
+                f"The web UI was built for the path {found[1] or '/'!r}, but BASE_URL has "
+                f"{base_path or '/'!r}. Build it again."
+            )
+
+
 class BrowserGuard:
     """Rejects changes that another website asks the browser to make, and adds security headers."""
 
@@ -95,6 +123,7 @@ class BrowserGuard:
 def create_app(settings: Settings | None = None) -> FastAPI:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     settings = settings or Settings()
+    check_build(STATIC, settings.base_path)
     settings.data_dir.mkdir(parents=True, exist_ok=True)
 
     db = Database(settings.database_url)
@@ -134,9 +163,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         secret_key=hashlib.sha256(b"google-sign-in:" + settings.secret_key.encode()).hexdigest(),
         session_cookie="agent_oauth",
         max_age=600,
+        path=settings.base_path or "/",
         https_only=settings.secure_cookies,
     )
-    app.add_middleware(BrowserGuard, origin=settings.base_url)
+    app.add_middleware(BrowserGuard, origin=settings.origin)
+    app.add_middleware(BasePath, path=settings.base_path)
     app.include_router(auth.router)
     app.include_router(api.router)
 

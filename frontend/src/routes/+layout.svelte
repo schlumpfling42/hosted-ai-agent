@@ -7,6 +7,7 @@
   import { page } from "$app/state";
   import { prefersReducedMotion } from "svelte/motion";
   import { app } from "#lib/app.svelte.ts";
+  import { at } from "#lib/at.ts";
   import Bot from "#lib/Bot.svelte";
   import Icon from "#lib/Icon.svelte";
   import { quick, rise } from "#lib/motion.ts";
@@ -17,7 +18,7 @@
   let open = $state(false);
   afterNavigate(() => (open = false));
 
-  const isChat = (url?: URL) => url?.pathname === "/" || url?.pathname.startsWith("/chat/");
+  const isChat = (url?: URL) => url?.pathname === at("/") || url?.pathname.startsWith(at("/chat/"));
   onNavigate(({ from, to }) => {
     // Chats have their own transitions.
     if (!document.startViewTransition || prefersReducedMotion.current) return;
@@ -80,7 +81,7 @@
     <Bot size={120} follow />
     <h1>Hi, I'm your agent.</h1>
     {#if error}<p class="error" role="alert">{error}</p>{/if}
-    <a class="button primary" href="/auth/login" data-sveltekit-reload>Sign in with Google</a>
+    <a class="button primary" href={at("/auth/login")} data-sveltekit-reload>Sign in with Google</a>
   </main>
 {:else}
   <div class="app">
