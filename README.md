@@ -12,6 +12,7 @@ sign in with Google, chat with an agent, and give it files, plugins and connecto
 - **Web search:** through your own [SearXNG](https://docs.searxng.org), which comes with the Docker setup. The agent can
   read the pages that it finds.
 - **Home Assistant:** find and control the devices in your home, with each person's own account.
+- **Voice:** say what you want instead of typing it. Your own server turns the speech into text.
 - **Connectors:** MCP servers, with an OAuth sign-in for each person. The operator can share some, and people can add
   their own.
 - **Models:** any server that speaks the OpenAI chat completions API, such as llama.cpp, Ollama or vLLM.
@@ -49,6 +50,20 @@ under `search.formats` in its settings.
 SearXNG asks public search engines, which can block an address that searches a lot. To choose engines, edit
 [`searxng/settings.yml`](searxng/settings.yml). The agent reads only public `https` pages, never your private network.
 See also [what the agent asks first](#what-the-agent-asks-first).
+
+### Voice input
+
+With `speech` in `COMPOSE_PROFILES` and `SPEECH_BASE_URL=http://speech:8000/v1` in `.env`, Docker Compose runs
+[Speaches](https://speaches.ai), and the message box gets a microphone. It downloads the speech model at its first
+start. Any other server with the OpenAI transcriptions API works too.
+
+Press the microphone and speak. The message is sent when you pause. If there is already something in the message box,
+your words are added to it and nothing is sent. The agent still asks on the screen before
+[risky actions](#what-the-agent-asks-first), and speech can't answer that question.
+
+Recordings go only to the speech server, and the agent doesn't store them. `SPEECH_MODEL` picks another
+[faster-whisper](https://huggingface.co/Systran) model: a larger one understands more and is slower. Browsers allow the
+microphone only on `https` addresses and on localhost.
 
 ### Home Assistant
 
@@ -156,6 +171,7 @@ What the agent searches for goes to public search engines without a question.
 | `providers/` | One file for each kind of model API |
 | `connectors.py`, `network.py` | MCP servers, their OAuth, and the private-address check |
 | `accounts.py` | Sign-ins to the services that plugins work with |
+| `speech.py` | Speech to text for voice input |
 | `files.py` | File storage and text extraction |
 | `plugins/` | The plugin interface, the loader, and the built-in plugins |
 

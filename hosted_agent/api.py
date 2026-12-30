@@ -15,10 +15,12 @@ from .connectors import Connector
 from .db import Conversation, Message, StoredFile, now
 from .files import FileTooLarge
 from .providers.base import IMAGE_TYPES
+from .speech import FORMATS, SpeechError
 
 router = APIRouter(prefix="/api")
 Me = Annotated[Identity, Depends(current)]
 INLINE_TEXT = 20_000
+MAX_SPEECH_BYTES = 10_000_000
 # PostgreSQL can't store this character.
 Text = Annotated[str, AfterValidator(lambda text: text.replace("\0", ""))]
 
@@ -30,6 +32,7 @@ async def get_config(request: Request, me: Me) -> dict[str, Any]:
         "models": [{"id": m.id, "label": m.label or m.id} for m in app.models],
         "default_model": app.default_model,
         "max_upload_mb": request.app.state.settings.max_upload_mb,
+        "voice": request.app.state.speech.enabled,
         "plugins": [
             {"name": p.name, "tools": [{"name": t.name, "description": t.description} for t in p.tools()]}
             for p in request.app.state.plugins
@@ -238,6 +241,31 @@ async def answer_approval(
     run = _run(request, me, run_id)
     if not await request.app.state.runs.answer(run, approval_id, body.decision):
         raise HTTPException(409, "This question has already been answered")
+
+
+# --- Voice ---
+
+
+@router.post("/speech")
+async def transcribe_speech(request: Request, me: Me) -> dict[str, str]:
+    """The request body is the recording. It is not stored."""
+    speech = request.app.state.speech
+    if not speech.enabled:
+        raise HTTPException(404, "Voice input is not set up on this server")
+    mime = request.headers.get("content-type", "").partition(";")[0].strip().lower()
+    if mime not in FORMATS:
+        raise HTTPException(415, "This recording format is not supported")
+    audio = bytearray()
+    async for chunk in request.stream():
+        audio += chunk
+        if len(audio) > MAX_SPEECH_BYTES:
+            raise HTTPException(413, "The recording is too long")
+    if not audio:
+        raise HTTPException(422, "The recording is empty")
+    try:
+        return {"text": await speech.transcribe(bytes(audio), mime)}
+    except SpeechError as exc:
+        raise HTTPException(502, str(exc)) from exc
 
 
 # --- Files ---

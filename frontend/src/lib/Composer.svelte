@@ -1,9 +1,11 @@
 <script lang="ts">
   import { flip } from "svelte/animate";
+  import { onDestroy } from "svelte";
   import { scale } from "svelte/transition";
   import { app } from "./app.svelte.ts";
   import Icon from "./Icon.svelte";
   import { quick, shuffle } from "./motion.ts";
+  import { canRecord, Voice } from "./voice.svelte.ts";
 
   type Props = {
     draft: ReturnType<typeof app.draft>;
@@ -13,6 +15,11 @@
     setModel: () => unknown;
   };
   let { draft, running, send, stop, setModel }: Props = $props();
+  const HINTS = {
+    starting: "Turning on the microphone",
+    listening: "Listening. Pause when you're done.",
+    writing: "Writing down what you said",
+  };
   let picker: HTMLInputElement;
   let area: HTMLTextAreaElement;
 
@@ -39,6 +46,19 @@
     if (!event.clipboardData?.files.length) return;
     event.preventDefault();
     draft.upload(event.clipboardData.files);
+  }
+
+  const voice = new Voice();
+  onDestroy(() => voice.cancel());
+
+  /** Sends what was said. If something was already in the box, it only adds to it, so that nothing goes out early. */
+  async function speak() {
+    const target = draft;
+    const text = await voice.listen();
+    if (!text) return;
+    const alone = !target.text.trim() && !target.files.length;
+    target.text = alone ? text : `${target.text.trimEnd()} ${text}`.trimStart();
+    if (alone && target === draft) submit();
   }
 
   function onpick() {
@@ -76,7 +96,7 @@
     {/if}
     <textarea
       rows="1"
-      placeholder="Message the agent"
+      placeholder={voice.state === "off" ? "Message the agent" : HINTS[voice.state]}
       aria-label="Message"
       bind:this={area}
       bind:value={draft.text}
@@ -94,6 +114,22 @@
       {:else}
         <span class="hint">{models[0]?.label}</span>
       {/if}
+      {#if voice.state !== "off"}
+        <button type="button" class="ghost" onclick={() => voice.cancel()}>Cancel</button>
+      {/if}
+      {#if app.config?.voice && canRecord && (!running || voice.state !== "off")}
+        <button
+          type="button"
+          class={["ghost icon mic", voice.state]}
+          style:--level={voice.level}
+          aria-label={voice.state === "listening" ? "Done speaking" : "Speak"}
+          disabled={voice.state === "starting" || voice.state === "writing"}
+          onclick={() => (voice.state === "listening" ? voice.finish() : app.act(speak))}
+        >
+          <Icon name="mic" />
+        </button>
+      {/if}
+      <span class="spoken" role="status">{voice.state === "off" ? "" : HINTS[voice.state]}</span>
       {#if running}
         <button type="button" class="go stop" aria-label="Stop" onclick={() => app.act(stop)}><i></i></button>
       {:else}
@@ -159,6 +195,31 @@
   }
   option {
     background: var(--surface);
+  }
+  .mic {
+    border-radius: 50%;
+  }
+  .mic.listening {
+    color: var(--on-accent);
+    background: var(--warm);
+    box-shadow: 0 0 0 calc(var(--level) * 12px) color-mix(in srgb, var(--warm) 30%, transparent);
+    transition: box-shadow 0.08s linear;
+  }
+  .mic.writing,
+  .mic.starting {
+    animation: wait 1.2s ease-in-out infinite;
+  }
+  @keyframes wait {
+    50% {
+      opacity: 0.3;
+    }
+  }
+  .spoken {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
   }
   .go {
     display: grid;

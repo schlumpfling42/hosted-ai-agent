@@ -116,6 +116,13 @@ class Settings(BaseSettings):
     config_file: Path = Path("config.yaml")
     plugins_dir: Path = Path("plugins")
 
+    speech_base_url: str = ""
+    """A server with the OpenAI transcriptions API. Voice input is off while this is empty."""
+    speech_model: str = "Systran/faster-whisper-small"
+    speech_api_key: str = ""
+    speech_language: str = ""
+    """Such as "en". Empty means that the model works it out from each recording."""
+
     session_days: int = 30
     max_upload_mb: int = 50
     max_storage_mb_per_user: int = 2000
