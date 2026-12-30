@@ -8,6 +8,7 @@ models:
     model: ${MODEL_NAME}
     base_url: ${MODEL_BASE_URL}
     api_key: ${MODEL_API_KEY}
+    effort: ${MODEL_EFFORT}      # how much it thinks, such as low or high
     # vision: true               # if the model can look at images
     # context_tokens: 32000      # set it to a bit less than the server's limit: older turns are left out beyond it
 

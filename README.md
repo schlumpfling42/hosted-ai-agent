@@ -40,6 +40,10 @@ Set `MODEL_BASE_URL`, `MODEL_NAME` and `MODEL_API_KEY` in `.env`. To offer sever
 The model has to support tool calls. OpenAI's own GPT-6 models don't work yet, because they take tools only through
 OpenAI's newer Responses API.
 
+`MODEL_EFFORT` sets how much the model thinks before each step, or `effort` for a model in `config.yaml`. New installs
+start with `low`, which is faster. If hard questions get weak answers, try `high`. Servers differ in the values that they
+take, and some models take none. Leave it empty then, and the server decides.
+
 ### Web search
 
 With `COMPOSE_PROFILES=searxng` in `.env`, Docker Compose runs SearXNG next to the agent. If you run the agent outside
