@@ -1,7 +1,7 @@
 """The HTTP API that the web page uses."""
 
 import json
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import FileResponse, RedirectResponse, StreamingResponse
@@ -52,12 +52,14 @@ class NewMessage(BaseModel):
 
 
 def _summary(request: Request, c: Conversation) -> dict[str, Any]:
+    run = request.app.state.runs.active.get(c.id)
     return {
         "id": c.id,
         "title": c.title,
         "model_id": c.model_id,
         "updated_at": c.updated_at,
-        "running": c.id in request.app.state.runs.active,
+        "running": run is not None,
+        "waiting": bool(run and run.approvals),
     }
 
 
@@ -222,6 +224,19 @@ async def stop_run(run_id: str, request: Request, me: Me) -> None:
     await request.app.state.runs.stop(_run(request, me, run_id))
 
 
+class ApprovalAnswer(BaseModel):
+    decision: Literal["once", "always", "deny"]
+
+
+@router.post("/runs/{run_id}/approvals/{approval_id}", status_code=204)
+async def answer_approval(
+    run_id: str, approval_id: str, body: ApprovalAnswer, request: Request, me: Me
+) -> None:
+    run = _run(request, me, run_id)
+    if not await request.app.state.runs.answer(run, approval_id, body.decision):
+        raise HTTPException(409, "This question has already been answered")
+
+
 # --- Files ---
 
 
@@ -292,6 +307,7 @@ async def _connector(request: Request, me: Identity, connector_id: str) -> Conne
 @router.get("/connectors")
 async def list_connectors(request: Request, me: Me) -> list[dict[str, Any]]:
     service = request.app.state.connectors
+    allowed = await service.allowed_tools(me.user.id)
     return [
         {
             "id": c.id,
@@ -301,6 +317,7 @@ async def list_connectors(request: Request, me: Me) -> list[dict[str, Any]]:
             "url": None if c.shared else c.url,
             "uses_oauth": c.uses_oauth,
             "status": await service.status(me.user.id, c),
+            "allowed_tools": allowed.get(c.id, []),
         }
         for c in await service.list_for(me.user.id)
     ]
@@ -318,6 +335,11 @@ async def add_connector(body: NewConnector, request: Request, me: Me) -> dict[st
 async def change_connector(connector_id: str, body: ConnectorChange, request: Request, me: Me) -> None:
     await _connector(request, me, connector_id)
     await request.app.state.connectors.set_enabled(me.user.id, connector_id, body.enabled)
+
+
+@router.delete("/connectors/{connector_id}/allowed-tools", status_code=204)
+async def ask_again(connector_id: str, request: Request, me: Me) -> None:
+    await request.app.state.connectors.ask_again(me.user.id, connector_id)
 
 
 @router.delete("/connectors/{connector_id}", status_code=204)

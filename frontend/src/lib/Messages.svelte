@@ -2,6 +2,7 @@
   import { fade, fly } from "svelte/transition";
   import ActivityLine from "./ActivityLine.svelte";
   import { app } from "./app.svelte.ts";
+  import Ask from "./Ask.svelte";
   import type { Chat } from "./chat.svelte.ts";
   import CopyButton from "./CopyButton.svelte";
   import { downloadUrl, isImage } from "./format.ts";
@@ -78,7 +79,18 @@
             live={i === last && chat.busy && !item.to}
           />
         {:else if item.kind === "call"}
-          <ToolCall call={item.call} result={item.result} from={item.from} to={item.to} running={chat.busy} />
+          {#if item.approval}
+            {const approval = $derived(item.approval)}
+            <Ask call={item.call} {approval} answer={(decision) => chat.answer(approval, decision)} />
+          {:else}
+            <ToolCall
+              call={item.call}
+              result={item.result}
+              from={item.from}
+              to={item.to}
+              running={chat.busy}
+            />
+          {/if}
         {:else if item.kind === "notice"}
           {const signIn = $derived(item.signIn)}
           <span class="hint">{item.text}</span>

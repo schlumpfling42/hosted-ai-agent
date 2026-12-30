@@ -2,7 +2,13 @@ export type FileInfo = { id: string; name: string; size: number };
 export type StoredFile = FileInfo & { mime: string; origin: string; created_at: string };
 
 export type ToolCall = { id: string; name: string; input: unknown };
-export type ToolResult = { id: string; text: string; is_error: boolean; files?: FileInfo[] };
+export type ToolResult = {
+  id: string;
+  text: string;
+  is_error: boolean;
+  denied?: boolean;
+  files?: FileInfo[];
+};
 export type Block =
   | { type: "text"; text: string }
   | { type: "file"; file_id: string; name: string; mime: string }
@@ -16,11 +22,17 @@ export type ChatSummary = {
   updated_at: string;
   /** The agent is working on an answer right now. */
   running: boolean;
+  /** It has asked for permission, and waits for the answer. */
+  waiting: boolean;
 };
 export type Conversation = ChatSummary & {
   messages: { id: string; role: "user" | "assistant" | "tool"; blocks: Block[] }[];
   run_id: string | null;
 };
+
+/** A tool call that has to be allowed first. `connector` and `tool` are set for a connector's tool. */
+export type Approval = { approval_id: string; note: string; connector?: string; tool?: string };
+export type Decision = "once" | "always" | "deny";
 
 /** `at` is the server's clock in seconds. */
 export type RunEvent = { at: number } & (
@@ -28,6 +40,8 @@ export type RunEvent = { at: number } & (
   | { type: "tool_draft"; name: string; size: number }
   | ({ type: "tool_start" } & ToolCall)
   | ({ type: "tool_end" } & ToolResult)
+  | ({ type: "approval"; id: string } & Approval)
+  | { type: "approval_done"; id: string; approval_id: string }
   | { type: "connector"; connector_id: string; label: string; kind: "sign_in" | "error"; message: string }
   | { type: "done"; status: "done" | "stopped" | "error"; error: string | null }
 );
@@ -40,6 +54,8 @@ export type Connector = {
   url: string | null;
   uses_oauth: boolean;
   status: "none" | "signed_in" | "expired";
+  /** The agent may use these without asking. */
+  allowed_tools: string[];
 };
 
 export type Config = { models: { id: string; label: string }[]; default_model: string };

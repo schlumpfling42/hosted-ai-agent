@@ -32,9 +32,9 @@ from mcp.client.streamable_http import streamable_http_client
 from sqlalchemy import delete, select
 
 from .config import McpServerConfig, Settings
-from .db import ConnectorPreference, Database, UserConnector
+from .db import AllowedTool, ConnectorPreference, Database, UserConnector
 from .network import PublicOnlyTransport
-from .plugins.base import Tool, ToolContext, ToolError, ToolResult
+from .plugins.base import ConnectorTool, Tool, ToolContext, ToolError, ToolResult
 
 logger = logging.getLogger(__name__)
 CONNECT_SECONDS = 30
@@ -146,6 +146,7 @@ class ConnectorService:
 
     async def remove(self, user_id: str, connector: Connector) -> None:
         await self.sign_out(user_id, connector)
+        await self.ask_again(user_id, connector.id)
         async with self.db.session.begin() as session:
             await session.execute(
                 delete(UserConnector).where(
@@ -162,6 +163,33 @@ class ConnectorService:
         async with self.db.session.begin() as session:
             await session.merge(
                 ConnectorPreference(user_id=user_id, connector_id=connector_id, enabled=enabled)
+            )
+
+    # --- Permission to use tools ---
+
+    async def allowed_tools(self, user_id: str) -> dict[str, list[str]]:
+        """The tools that need no question, by connector."""
+        async with self.db.session() as session:
+            rows = await session.scalars(
+                select(AllowedTool).where(AllowedTool.user_id == user_id).order_by(AllowedTool.tool)
+            )
+            allowed: dict[str, list[str]] = {}
+            for row in rows:
+                allowed.setdefault(row.connector_id, []).append(row.tool)
+            return allowed
+
+    async def allow(self, user_id: str, origin: ConnectorTool) -> None:
+        async with self.db.session.begin() as session:
+            await session.merge(
+                AllowedTool(user_id=user_id, connector_id=origin.connector_id, tool=origin.name)
+            )
+
+    async def ask_again(self, user_id: str, connector_id: str) -> None:
+        async with self.db.session.begin() as session:
+            await session.execute(
+                delete(AllowedTool).where(
+                    AllowedTool.user_id == user_id, AllowedTool.connector_id == connector_id
+                )
             )
 
     # --- Signing in ---
@@ -284,6 +312,8 @@ class _Connection:
                             description=f"[{self.connector.label}] {item.description or item.name}",
                             schema=item.input_schema,
                             run=self._runner(client, item.name),
+                            ask=True,
+                            origin=ConnectorTool(self.connector.id, self.connector.label, item.name),
                         )
                     cursor = page.next_cursor
                     if not cursor:

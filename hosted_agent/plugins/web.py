@@ -4,12 +4,14 @@ import asyncio
 import io
 import json
 import os
+import re
 from typing import Any, Literal
 
 import httpx2
 from pydantic import BaseModel, Field
 
 from ..network import PrivateAddressError, PublicOnlyTransport
+from ..providers.base import HistoryMessage
 from .base import Plugin, Tool, ToolContext, ToolError, tool
 
 PAGE = 15_000
@@ -29,6 +31,54 @@ class Search(BaseModel):
 class ReadPage(BaseModel):
     url: str = Field(max_length=4000)
     offset: int = Field(default=0, ge=0, description="Character to start from")
+
+
+def _plain(url: str) -> str:
+    return re.sub(r"^https?://", "", url.strip(), flags=re.IGNORECASE).partition("#")[0].rstrip("/")
+
+
+def _addresses(text: str) -> set[str]:
+    """Everything in the text that could be an address, with and without the punctuation around it."""
+    outer = re.split(r"[\s<>\"'`|]+", text)
+    inner = re.split(r"[\s<>\"'`|()\[\]]+", text)
+    links = [w[w.find("http") :] for w in outer if "](" in w]  # [text](address)
+    found = set()
+    for word in [*outer, *inner, *links]:
+        bare = word.strip(".,;:!?*_")
+        found |= {_plain(word), _plain(bare), _plain(bare.strip("()[]")), _plain(bare.removesuffix(")"))}
+    return found
+
+
+def made_up_address(arguments: dict[str, Any], history: list[HistoryMessage]) -> str | None:
+    """Ask before opening an address that could carry private data to whoever runs the site.
+
+    A web page can talk the agent into putting what it knows into an address. That needs private data in the
+    chat, and an address that the agent wrote itself. One that the user or a web page wrote word for word is
+    harmless. Results of other tools don't count, because they can repeat what the agent sent them.
+    """
+    private, known, from_web = False, set(), set()
+    for message in history:
+        calls = [b for b in message.blocks if b["type"] == "tool_call"]
+        private = private or any("__" in c["name"] for c in calls)  # A connector's tool.
+        if message.role == "assistant":
+            # Models may use an id again in a later turn.
+            web, other = set(), set()
+            for item in calls:
+                (web if item["name"] in ("web_search", "read_web_page") else other).add(item["id"])
+            from_web = web - other
+        for block in message.blocks:
+            if block["type"] == "file":
+                private = True
+            elif block["type"] == "text" and message.role == "user":
+                known |= _addresses(block["text"])
+            elif block["type"] == "tool_result" and block["id"] in from_web and not block["is_error"]:
+                known |= _addresses(block["text"])
+    if not private or _plain(arguments["url"]) in known:
+        return None
+    return (
+        "The agent wrote this address itself, and this chat has files or connector data in it. "
+        "Allow it only if you see nothing private in the address."
+    )
 
 
 class WebPlugin(Plugin):
@@ -104,6 +154,7 @@ class WebPlugin(Plugin):
         "read_web_page",
         "Read the text of a public web page or PDF. Long pages come in parts; pass the offset that the "
         "previous part gives.",
+        ask=made_up_address,
     )
     async def read_web_page(self, context: ToolContext, args: ReadPage) -> str:
         url = args.url.strip()

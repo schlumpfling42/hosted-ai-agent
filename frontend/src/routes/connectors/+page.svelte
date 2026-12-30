@@ -16,7 +16,10 @@
   let adding = $state(false);
 
   const STATUS = { none: "", signed_in: "Signed in", expired: "Sign-in expired" };
-  const hint = (c: Connector) => [c.shared ? "Shared" : c.url, STATUS[c.status]].filter(Boolean).join(", ");
+  const hint = (c: Connector) => {
+    const parts = [c.shared ? "Shared" : c.url, STATUS[c.status]].filter(Boolean).join(", ");
+    return c.allowed_tools.length ? `${parts}. Used without asking: ${c.allowed_tools.join(", ")}` : parts;
+  };
 
   /** Shows the new list at once, and gets the real one after the server has answered. */
   function change(expected: Connector[], path: string, method: string, body?: unknown) {
@@ -73,6 +76,14 @@
           {:else if connector.uses_oauth}
             <button class="primary" onclick={() => app.act(() => app.startSignIn(connector))}>Sign in</button>
           {/if}
+          {#if connector.allowed_tools.length}
+            <button
+              onclick={() =>
+                change(using(connector, { allowed_tools: [] }), `/${connector.id}/allowed-tools`, "DELETE")}
+            >
+              Ask again
+            </button>
+          {/if}
           {#if !connector.shared}
             <button class="ghost" onclick={() => change(without(connector), `/${connector.id}`, "DELETE")}>
               Remove
@@ -89,7 +100,7 @@
     <label>
       Address <input type="url" required placeholder="https://example.com/mcp" bind:value={url} />
     </label>
-    <p class="hint">The agent can use its tools without asking first, so add only servers that you trust.</p>
+    <p class="hint">The agent asks you before it uses a tool, unless you always allow that tool.</p>
     <button class="primary" disabled={adding}>{adding ? "Adding…" : "Add server"}</button>
   </form>
 </Panel>

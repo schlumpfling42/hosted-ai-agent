@@ -73,6 +73,25 @@ class Agent:
     async def ask(self, chat: str, text: str, files: tuple[str, ...] = ()) -> list[dict]:
         return await self.events(await self.send(chat, text, files))
 
+    async def asked(self, run: str, count: int = 1) -> list[dict]:
+        """Wait until the agent has asked for permission this many times."""
+        events = self.app.state.runs.runs[run].events
+        async with asyncio.timeout(10):
+            while len(found := [e for e in events if e["type"] == "approval"]) < count:
+                await asyncio.sleep(0.01)
+        return found
+
+    async def answer(self, run: str, approval: dict, decision: str, status: int = 204) -> None:
+        path = f"/api/runs/{run}/approvals/{approval['approval_id']}"
+        await self.call("POST", path, status, json={"decision": decision})
+
+    async def ask_and_allow(self, chat: str, text: str, count: int) -> list[dict]:
+        """Say yes to each of the agent's questions."""
+        run = await self.send(chat, text)
+        for approval in await self.asked(run, count):
+            await self.answer(run, approval, "once")
+        return await self.events(run)
+
     async def upload(self, name: str, data: bytes) -> dict:
         return await self.call("POST", "/api/files", 201, params={"filename": name}, content=data)
 

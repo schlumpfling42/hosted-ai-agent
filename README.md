@@ -46,7 +46,7 @@ point it at another SearXNG that has `json` under `search.formats` in its settin
 
 SearXNG asks public search engines, which can block an address that searches a lot. To choose engines, edit
 [`searxng/settings.yml`](searxng/settings.yml). The agent reads only public `https` pages, never your private network.
-A page can still try to talk the agent into something, so be careful when one chat has both private files and web search.
+See also [what the agent asks first](#what-the-agent-asks-first).
 
 ### Google sign-in
 
@@ -90,7 +90,17 @@ fixed token, or a local process. Anyone who is signed in can add more by URL, wi
 
 Tokens are encrypted with `SECRET_KEY`. If you change it, everyone has to sign in to their connectors again.
 
-The agent calls tools without asking first, so connect only servers that you would let it use unattended.
+## What the agent asks first
+
+- **Connector tools:** the agent asks in the chat before each call, and shows what it is about to send. "Always
+  allow" stops the question for that tool, and "Ask again" on the Connectors page brings it back.
+- **Web pages:** a page can try to talk the agent into putting private data into an address. So the agent asks before it
+  opens an address that it wrote itself, in any chat with files or connector data. It doesn't ask for addresses that you
+  or a search result gave it.
+- **Plugins:** `@tool(..., ask=True)` makes the agent ask before each call.
+
+A question waits up to 12 hours, also with the page closed. Restarting the service ends the answer that it belongs to.
+What the agent searches for goes to public search engines without a question.
 
 ## How it fits together
 

@@ -6,8 +6,8 @@ import json
 import logging
 import time
 from collections.abc import AsyncIterator
-from dataclasses import asdict
-from typing import Any
+from dataclasses import asdict, dataclass
+from typing import Any, Literal
 
 import jsonschema
 from referencing import Registry
@@ -18,7 +18,7 @@ from .config import ModelConfig, Settings
 from .connectors import ConnectorService
 from .db import Conversation, Database, Message, new_id, now
 from .files import ConversationFiles, FileService
-from .plugins.base import Tool, ToolError, ToolResult
+from .plugins.base import ConnectorTool, Tool, ToolError, ToolResult
 from .providers import create_provider
 from .providers.base import (
     HistoryMessage,
@@ -34,7 +34,20 @@ from .providers.base import (
 logger = logging.getLogger(__name__)
 MAX_RESULT = 100_000
 KEEP_SECONDS = 600
+APPROVAL_SECONDS = 12 * 3600
+NOT_ALLOWED = (
+    "The user did not allow this call, so it was not made. Don't repeat it or look for a way around it. "
+    "Go on without it, or ask what they want instead."
+)
 DRAFT_STEP = 100  # Characters between two progress events, because every event is kept in memory.
+
+
+@dataclass
+class Approval:
+    """A question to the user that a tool call waits for."""
+
+    answer: asyncio.Future[bool]
+    origin: ConnectorTool | None
 
 
 class Run:
@@ -43,6 +56,7 @@ class Run:
         self.user_id = user_id
         self.conversation_id = conversation_id
         self.events: list[dict[str, Any]] = []
+        self.approvals: dict[str, Approval] = {}
         self.finished = False
         self.task: asyncio.Task | None = None
         self._changed = asyncio.Event()
@@ -51,6 +65,21 @@ class Run:
         self.events.append({"type": type, "at": round(time.time(), 2), **data})
         self._changed.set()
         self._changed = asyncio.Event()
+
+    async def ask(self, call: dict[str, Any], note: str, origin: ConnectorTool | None) -> bool:
+        """Wait until the user allows or refuses a tool call."""
+        id = new_id()
+        approval = self.approvals[id] = Approval(asyncio.get_running_loop().create_future(), origin)
+        source = {"connector": origin.connector, "tool": origin.name} if origin else {}
+        self.emit("approval", id=call["id"], approval_id=id, note=note, **source)
+        try:
+            async with asyncio.timeout(APPROVAL_SECONDS):
+                return await approval.answer
+        except TimeoutError:
+            return False
+        finally:
+            del self.approvals[id]
+            self.emit("approval_done", id=call["id"], approval_id=id)
 
     async def follow(self, start: int = 0) -> AsyncIterator[tuple[int, dict[str, Any]] | None]:
         """Yield events from `start` until the run ends. None means that nothing happened for a while."""
@@ -111,6 +140,20 @@ class RunService:
         if run.task and not run.finished:
             run.task.cancel()
             await asyncio.wait([run.task], timeout=15)
+
+    async def answer(self, run: Run, approval_id: str, decision: Literal["once", "always", "deny"]) -> bool:
+        """Returns False if the question is no longer open."""
+        approval = run.approvals.get(approval_id)
+        if approval is None:
+            return False
+        answered = [approval]
+        if decision == "always" and approval.origin:
+            await self.connectors.allow(run.user_id, approval.origin)
+            answered += [a for a in run.approvals.values() if a.origin == approval.origin]
+        for item in answered:
+            if not item.answer.done():
+                item.answer.set_result(decision != "deny")
+        return True
 
     async def close(self) -> None:
         await asyncio.gather(*(self.stop(run) for run in list(self.active.values())))
@@ -223,16 +266,31 @@ class RunService:
                     return
                 if turn.stop == "tool_use":
                     calls = [b for b in turn.blocks if b["type"] == "tool_call"]
-                    results = await asyncio.gather(*(self._call(run, tools, context, c) for c in calls))
+                    results = await asyncio.gather(
+                        *(self._call(run, tools, context, history, c) for c in calls)
+                    )
                     await self.add_message(run.conversation_id, "tool", results)
                     history.append(HistoryMessage("tool", results))
             raise ProviderError(f"Stopped after {self.settings.max_steps} steps. Send a message to continue.")
 
     async def _call(
-        self, run: Run, tools: dict[str, Tool], context: ConversationFiles, call: dict[str, Any]
+        self,
+        run: Run,
+        tools: dict[str, Tool],
+        context: ConversationFiles,
+        history: list[HistoryMessage],
+        call: dict[str, Any],
     ) -> dict[str, Any]:
         run.emit("tool_start", id=call["id"], name=call["name"], input=call["input"])
-        result = await self._run_tool(tools.get(call["name"]), context, call)
+        tool, denied = tools.get(call["name"]), False
+        if tool is None:
+            result = ToolResult(f"There is no tool named {call['name']!r}.", is_error=True)
+        elif problem := invalid_input(tool.schema, call["input"]):
+            result = ToolResult(f"The arguments don't match the tool's schema: {problem}", is_error=True)
+        elif await self._allowed(run, tool, history, call):
+            result = await self._run_tool(tool, context, call)
+        else:
+            result, denied = ToolResult(NOT_ALLOWED, is_error=True), True
         text = result.text
         if len(text) > MAX_RESULT:
             text = f"{text[:MAX_RESULT]}\n\n[Cut off: showing {MAX_RESULT} of {len(text)} characters]"
@@ -241,18 +299,29 @@ class RunService:
             "id": call["id"],
             "text": text,
             "is_error": result.is_error,
+            "denied": denied,
             "files": [{"id": f.id, "name": f.name, "size": f.size} for f in result.files],
         }
         run.emit(**{**block, "type": "tool_end", "text": text[:2000]})
         return block
 
-    async def _run_tool(
-        self, tool: Tool | None, context: ConversationFiles, call: dict[str, Any]
-    ) -> ToolResult:
-        if tool is None:
-            return ToolResult(f"There is no tool named {call['name']!r}.", is_error=True)
-        if problem := invalid_input(tool.schema, call["input"]):
-            return ToolResult(f"The arguments don't match the tool's schema: {problem}", is_error=True)
+    async def _allowed(
+        self, run: Run, tool: Tool, history: list[HistoryMessage], call: dict[str, Any]
+    ) -> bool:
+        note: str | None = None
+        if callable(tool.ask):
+            note = tool.ask(call["input"], history)
+        elif tool.ask:
+            note = ""
+        if note is None:
+            return True
+        if origin := tool.origin:
+            allowed = await self.connectors.allowed_tools(run.user_id)
+            if origin.name in allowed.get(origin.connector_id, []):
+                return True
+        return await run.ask(call, note, tool.origin)
+
+    async def _run_tool(self, tool: Tool, context: ConversationFiles, call: dict[str, Any]) -> ToolResult:
         try:
             async with asyncio.timeout(self.settings.tool_timeout_seconds):
                 result = await tool.run(context, call["input"])

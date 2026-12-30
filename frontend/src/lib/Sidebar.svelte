@@ -68,7 +68,9 @@
       {#if chat}
         <a class="row" href="/chat/{chat.id}" aria-current={current(`/chat/${chat.id}`)}>
           <span>{chat.title}</span>
-          {#if chat.running}
+          {#if chat.waiting}
+            <em>Asks you</em>
+          {:else if chat.running}
             <i class="running" role="img" aria-label="Working"></i>
           {:else if app.unread.has(chat.id)}
             <i class="unread" role="img" aria-label="New answer"></i>
@@ -180,6 +182,14 @@
   .row[aria-current] {
     font-weight: 600;
     background: color-mix(in srgb, var(--accent) 17%, transparent);
+  }
+  em {
+    flex: none;
+    padding: 0 0.5rem;
+    font: 600 0.78rem/1.5 var(--body);
+    color: var(--warm);
+    border-radius: 99px;
+    background: color-mix(in srgb, var(--warm) 16%, transparent);
   }
   .install {
     font-weight: 600;

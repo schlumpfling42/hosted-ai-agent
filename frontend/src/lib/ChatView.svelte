@@ -93,7 +93,7 @@
   const hasFiles = (event: DragEvent) => event.dataTransfer?.types.includes("Files");
 </script>
 
-<svelte:head><title>{chat.busy ? "● " : ""}{title}</title></svelte:head>
+<svelte:head><title>{chat.waiting ? "? " : chat.busy ? "● " : ""}{title}</title></svelte:head>
 
 <svelte:window
   ondragover={(event) => {

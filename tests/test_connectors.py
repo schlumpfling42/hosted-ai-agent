@@ -46,7 +46,7 @@ async def test_connector_with_oauth(agent, model, notes):
         [call(name, "a", title="Milk"), call(tool_name(connector, "Notes", "broken"), "b")],
         "ok",
     ]
-    events = await agent.ask(chat, "add a note")
+    events = await agent.ask_and_allow(chat, "add a note", 2)
     ends = {e["id"]: e for e in events if e["type"] == "tool_end"}
     assert ends["a"]["text"] == "Added Milk"
     assert ends["b"]["is_error"]
@@ -56,7 +56,7 @@ async def test_connector_with_oauth(agent, model, notes):
 
     notes.tokens.clear()  # The access token stops working, so it has to be refreshed.
     model.replies = [[call(name, title="Eggs")], "ok"]
-    events = await agent.ask(chat, "another")
+    events = await agent.ask_and_allow(chat, "another", 1)
     assert next(e for e in events if e["type"] == "tool_end")["text"] == "Added Eggs"
 
     await agent.call("DELETE", f"/api/connectors/{connector}", 204)
@@ -82,7 +82,7 @@ async def test_shared_connectors_and_switching_off(make_agent, model):
             "ok",
         ]
         chat = await agent.new_chat()
-        events = await agent.ask(chat, "go")
+        events = await agent.ask_and_allow(chat, "go", 2)
         assert {e["text"] for e in events if e["type"] == "tool_end"} == {"Added web", "Added local"}
         assert [e["connector_id"] for e in events if e["type"] == "connector"] == ["down"]
 

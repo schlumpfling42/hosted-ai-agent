@@ -9,6 +9,7 @@ from typing import Any, Protocol
 from pydantic import BaseModel
 
 from ..db import StoredFile
+from ..providers.base import HistoryMessage
 
 
 @dataclass
@@ -46,6 +47,18 @@ class ToolError(Exception):
 
 
 Handler = Callable[[ToolContext, Any], Awaitable[ToolResult | str]]
+Ask = bool | Callable[[dict[str, Any], list[HistoryMessage]], str | None]
+"""Whether the user has to allow a call first. A function gets the arguments and the chat so far, and returns
+what to tell the user, or None if there is no need to ask."""
+
+
+@dataclass(frozen=True)
+class ConnectorTool:
+    """Where a connector's tool comes from. The user can allow one for good."""
+
+    connector_id: str
+    connector: str
+    name: str
 
 
 @dataclass
@@ -55,13 +68,19 @@ class Tool:
     schema: dict[str, Any]
     run: Handler
     """Gets the context and the checked arguments as a dict."""
+    ask: Ask = False
+    origin: ConnectorTool | None = None
 
 
-def tool(name: str, description: str) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
-    """Mark a plugin method as a tool. Its last parameter must be annotated with a pydantic model."""
+def tool(
+    name: str, description: str, *, ask: Ask = False
+) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
+    """Mark a plugin method as a tool. Its last parameter must be annotated with a pydantic model.
+
+    Set `ask` for a tool that the user should allow each time, such as one that sends something."""
 
     def mark(function: Callable[..., Any]) -> Callable[..., Any]:
-        function.__tool__ = (name, description)
+        function.__tool__ = (name, description, ask)
         return function
 
     return mark
@@ -86,7 +105,7 @@ class Plugin:
 
 
 def _from_method(method: Callable[..., Any]) -> Tool:
-    name, description = method.__tool__
+    name, description, ask = method.__tool__
     *_, last = inspect.signature(method, eval_str=True).parameters.values()
     model = last.annotation
     if not (inspect.isclass(model) and issubclass(model, BaseModel)):
@@ -98,4 +117,4 @@ def _from_method(method: Callable[..., Any]) -> Tool:
             return await method(context, parsed)
         return await asyncio.to_thread(method, context, parsed)
 
-    return Tool(name=name, description=description, schema=model.model_json_schema(), run=run)
+    return Tool(name=name, description=description, schema=model.model_json_schema(), run=run, ask=ask)

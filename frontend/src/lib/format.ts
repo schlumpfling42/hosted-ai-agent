@@ -43,6 +43,14 @@ export function browserName(agent: string) {
   return system ? `${browser[1]} on ${system[1]}` : browser[1];
 }
 
+/** A tool's arguments, for people to read. */
+export function inputLines(input: unknown) {
+  return Object.entries((input ?? {}) as Record<string, unknown>).map(([name, value]) => ({
+    name,
+    value: typeof value === "string" ? value : JSON.stringify(value, null, 2),
+  }));
+}
+
 // What the built-in tools do, while they run and after. Other tools are shown by their name.
 const TOOLS: Record<string, [string, string, string]> = {
   create_document: ["Writing", "Wrote", "a document"],

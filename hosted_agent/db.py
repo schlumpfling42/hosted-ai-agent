@@ -125,6 +125,15 @@ class ConnectorPreference(Base):
     enabled: Mapped[bool]
 
 
+class AllowedTool(Base):
+    """A connector's tool that the agent may use without asking the user."""
+
+    __tablename__ = "allowed_tools"
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    connector_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    tool: Mapped[str] = mapped_column(String(255), primary_key=True)
+
+
 class Database:
     def __init__(self, url: str) -> None:
         self.engine: AsyncEngine = create_async_engine(url)

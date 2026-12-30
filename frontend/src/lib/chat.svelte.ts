@@ -1,8 +1,10 @@
 import {
   api,
+  type Approval,
   type Block,
   type ChatSummary,
   type Conversation,
+  type Decision,
   type RunEvent,
   type ToolCall,
   type ToolResult,
@@ -17,7 +19,7 @@ export type Item =
   | { kind: "user"; blocks: Block[] }
   | { kind: "answer"; text: string }
   | ({ kind: "thought"; text: string } & Span)
-  | ({ kind: "call"; call: ToolCall; result?: ToolResult } & Span)
+  | ({ kind: "call"; call: ToolCall; result?: ToolResult; approval?: Approval } & Span)
   | { kind: "notice"; text: string; signIn?: { id: string; label: string } }
   | { kind: "error"; text: string };
 
@@ -36,6 +38,9 @@ export class Chat {
   activity = $state.raw<Activity | null>(null);
   /** The agent has just finished an answer. */
   finished = $state(false);
+
+  /** The agent has asked for permission. */
+  waiting = $derived(this.items.some((i) => i.kind === "call" && i.approval));
 
   #source: EventSource | null = null;
   #text = "";
@@ -117,6 +122,13 @@ export class Chat {
     if (this.runId) await api(`/api/runs/${this.runId}/stop`, { method: "POST" });
   }
 
+  async answer(approval: Approval, decision: Decision) {
+    await api(`/api/runs/${this.runId}/approvals/${approval.approval_id}`, {
+      method: "POST",
+      body: { decision },
+    });
+  }
+
   /** Stops following. The run itself goes on. */
   close = () => {
     this.#draw(true);
@@ -179,9 +191,22 @@ export class Chat {
       items.push({ kind: "call", call: event, from: event.at });
       this.#act("working", describeTool(event.name, event.input), event.at);
     }
+    if (event.type === "approval") {
+      const item = findCall(items, event.id);
+      if (item) item.approval = event;
+      this.#act("idle", "Waiting for your answer", event.at);
+    }
+    if (event.type === "approval_done") {
+      const item = items.find((i) => i.kind === "call" && i.approval?.approval_id === event.approval_id);
+      if (item?.kind === "call") {
+        item.approval = undefined;
+        if (!this.waiting) this.#act("working", describeTool(item.call.name, item.call.input), event.at);
+      }
+    }
     if (event.type === "tool_end") {
       finishCall(items, event, event.at);
-      if (items.every((i) => i.kind !== "call" || i.result)) {
+      if (this.waiting) this.#act("idle", "Waiting for your answer", event.at);
+      else if (items.every((i) => i.kind !== "call" || i.result)) {
         this.#act("thinking", "Looking at the result", event.at);
       }
     }
@@ -215,9 +240,14 @@ export class Chat {
   }
 }
 
+function findCall(items: Item[], id: string) {
+  const item = items.findLast((i) => i.kind === "call" && i.call.id === id);
+  return item?.kind === "call" ? item : undefined;
+}
+
 function finishCall(items: Item[], result: ToolResult, at?: number) {
-  const item = items.findLast((i) => i.kind === "call" && i.call.id === result.id);
-  if (item?.kind !== "call") return;
+  const item = findCall(items, result.id);
+  if (!item) return;
   item.result = result;
   item.to = at;
 }

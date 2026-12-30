@@ -5,7 +5,7 @@ Blocks are plain dicts, because they are stored as JSON:
     {"type": "text", "text": ...}
     {"type": "file", "file_id": ..., "name": ..., "mime": ..., "text": ...}     user attachment
     {"type": "tool_call", "id": ..., "name": ..., "input": {...}}               assistant
-    {"type": "tool_result", "id": ..., "text": ..., "is_error": bool, "files": [...]}
+    {"type": "tool_result", "id": ..., "text": ..., "is_error": bool, "denied": bool, "files": [...]}
 """
 
 from collections.abc import AsyncIterator, Awaitable, Callable
