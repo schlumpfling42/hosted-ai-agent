@@ -133,8 +133,12 @@ class Settings(BaseSettings):
         if self.dev_login_email and parts.hostname not in ("localhost", "127.0.0.1"):
             raise ValueError("DEV_LOGIN_EMAIL only works while BASE_URL is localhost")
         if not self.database_url:
-            self.database_url = f"sqlite+aiosqlite:///{(self.data_dir / 'agent.db').as_posix()}"
+            self.database_url = f"sqlite+aiosqlite:///{self.sqlite_file.as_posix()}"
         return self
+
+    @property
+    def sqlite_file(self) -> Path:
+        return self.data_dir / "agent.db"
 
     @property
     def base_path(self) -> str:
