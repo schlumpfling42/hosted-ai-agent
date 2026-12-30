@@ -5,10 +5,12 @@ from urllib.parse import parse_qs, urlencode, urlsplit
 import httpx2
 import pytest
 from pydantic import ValidationError
+from sqlalchemy import select
 from starlette.applications import Starlette
 from starlette.responses import JSONResponse, Response
 from starlette.routing import Route, WebSocketRoute
 
+from hosted_agent.db import PluginAccount
 from hosted_agent.plugins import home_assistant
 from hosted_agent.plugins.home_assistant import HomeAssistantPlugin
 
@@ -147,8 +149,9 @@ async def test_each_person_signs_in(make_agent, model, home):
         [end] = await ends(agent, model, call("home_devices", search="kitchen lights"))
         assert end["text"] == "light.kitchen | Kitchen ceiling | Kitchen | on; brightness 50%"
 
-        database = (agent.app.state.settings.data_dir / "agent.db").read_bytes()
-        assert b"refresh-1" not in database, "it must be encrypted"
+        async with agent.app.state.db.session() as session:
+            secret = await session.scalar(select(PluginAccount.secret))
+        assert "refresh-1" not in secret, "it must be encrypted"
 
         await agent.call("POST", "/api/connectors/plugin:home-assistant/sign-out", 204)
         assert not home.refresh
