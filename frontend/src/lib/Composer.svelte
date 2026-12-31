@@ -1,6 +1,6 @@
 <script lang="ts">
   import { flip } from "svelte/animate";
-  import { onDestroy } from "svelte";
+  import { onDestroy, tick } from "svelte";
   import { scale } from "svelte/transition";
   import { app } from "./app.svelte.ts";
   import Icon from "./Icon.svelte";
@@ -44,7 +44,11 @@
   }
 
   function submit() {
-    if (!running && ready) send();
+    if (voice.state !== "off") {
+      // The last words are still on their way.
+      sendAfter = true;
+      voice.finish();
+    } else if (!running && ready) send();
   }
 
   function onkeydown(event: KeyboardEvent) {
@@ -60,16 +64,46 @@
   }
 
   const voice = new Voice();
+  /** Someone pressed Send while they were still speaking. */
+  let sendAfter = false;
+  /** The box shows what is being said, so nobody can type there. */
+  let live = $state(false);
   onDestroy(() => voice.cancel());
 
-  /** Sends what was said. If something was already in the box, it only adds to it, so that nothing goes out early. */
+  /**
+   * Sends what was said. If something was already in the box, or if people want to check it first, it only adds to the
+   * box, so that nothing goes out early.
+   */
   async function speak() {
     const target = draft;
-    const text = await voice.listen();
-    if (!text) return;
-    const alone = !target.text.trim() && !target.files.length;
-    target.text = alone ? text : `${target.text.trimEnd()} ${text}`.trimStart();
-    if (alone && target === draft) submit();
+    const before = target.text;
+    const add = (text: string, to: string) => `${to.trimEnd()} ${text}`.trimStart();
+    const show = async (text: string) => {
+      target.text = add(text, before);
+      await tick();
+      area.scrollTop = area.scrollHeight;
+    };
+    sendAfter = false;
+    live = app.liveText;
+    const checking = live;
+    let text: string;
+    try {
+      text = await voice.listen(checking ? show : undefined);
+    } finally {
+      live = false;
+    }
+    if (!text) {
+      if (checking) target.text = before; // Cancelled.
+      return;
+    }
+    const alone = !checking && !target.text.trim() && !target.files.length;
+    target.text = add(text, checking ? before : target.text);
+    if (target !== draft) return;
+    if (alone || sendAfter) submit();
+    else if (checking) {
+      await tick();
+      focus();
+    }
   }
 
   function onpick() {
@@ -111,6 +145,8 @@
       aria-label="Message"
       bind:this={area}
       bind:value={draft.text}
+      readonly={live}
+      onpointerdown={() => live && voice.finish()}
       {onkeydown}
       {onpaste}></textarea>
     <div class="row">
@@ -146,7 +182,9 @@
       {#if running}
         <button type="button" class="go stop" aria-label="Stop" onclick={() => app.act(stop)}><i></i></button>
       {:else}
-        <button class="go" aria-label="Send" disabled={!ready}><Icon name="up" /></button>
+        <button class="go" aria-label="Send" disabled={!ready || voice.state === "starting"}>
+          <Icon name="up" />
+        </button>
       {/if}
     </div>
   </div>

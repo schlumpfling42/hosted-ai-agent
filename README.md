@@ -70,7 +70,8 @@ With `speech` in `COMPOSE_PROFILES` and `SPEECH_BASE_URL=http://speech:8000/v1` 
 start. Any other server with the OpenAI transcriptions API works too.
 
 Press the microphone and speak. The message is sent when you pause. If there is already something in the message box,
-your words are added to it and nothing is sent. The agent still asks on the screen before
+your words are added to it and nothing is sent. To check every message first, switch on "Check speech before sending"
+on the Account page. Your words then appear while you speak, and wait for you to correct and send them. The agent still asks on the screen before
 [risky actions](#what-the-agent-asks-first), and speech can't answer that question.
 
 Recordings go only to the speech server, and the agent doesn't store them. `SPEECH_MODEL` picks another

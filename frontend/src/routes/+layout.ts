@@ -6,6 +6,7 @@ export const ssr = false;
 
 export async function load() {
   app.setTheme((localStorage.getItem("theme") as Theme) ?? "auto");
+  app.liveText = localStorage.getItem("live-text") === "on";
   try {
     app.offline = false;
     [app.config] = await Promise.all([api<Config>("/api/config"), app.loadChats(), app.loadSchedules()]);
