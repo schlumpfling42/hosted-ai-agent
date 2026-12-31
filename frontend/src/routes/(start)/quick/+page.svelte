@@ -22,6 +22,7 @@
   let { data }: PageProps = $props();
   let chat = $state.raw(untrack(() => new Chat(data.running ?? undefined, true)));
   let dialog: HTMLDialogElement;
+  let done = $state<HTMLButtonElement>();
   let composer = $state<Composer>();
   let cameFromApp = false;
   let pressedOutside = false;
@@ -49,6 +50,9 @@
     if (composer && matchMedia("(hover: hover)").matches) composer.focus();
   });
 
+  // What had the focus is gone when the result appears, so Enter closes the panel then.
+  $effect(() => done?.focus());
+
   /** Nothing waits for an answer behind a closed panel. Work that needs no answer goes on. */
   async function dismissed() {
     const stopping = chat.question || chat.waiting ? chat.stop() : undefined;
@@ -56,6 +60,9 @@
     await stopping;
     await app.loadHistory();
   }
+
+  /** Every way to close the panel ends here or in the dialog's own closing, which does the same. */
+  const dismiss = () => dialog.close();
 
   /** Goes back to where the panel was opened. */
   const leave = () => (cameFromApp ? history.back() : goto(at("/"), { replace: true }));
@@ -91,13 +98,13 @@
   aria-labelledby="quick-title"
   onclose={leave}
   onpointerdown={(event) => (pressedOutside = isOutside(event))}
-  onclick={(event) => pressedOutside && isOutside(event) && dialog.close()}
+  onclick={(event) => pressedOutside && isOutside(event) && dismiss()}
 >
   <div class="panel">
     <header>
       <Icon name="bolt" size={18} />
       <h2 id="quick-title">{request || "Quick prompt"}</h2>
-      <button class="ghost icon" aria-label="Close" onclick={() => dialog.close()}>
+      <button class="ghost icon" aria-label="Close" onclick={dismiss}>
         <Icon name="close" />
       </button>
     </header>
@@ -144,11 +151,11 @@
           {/each}
           {#if over}
             <div class="actions">
-              <button class="primary" onclick={() => dialog.close()}>Done</button>
               <button class="ghost" onclick={another}>Ask another</button>
               <button class="ghost" onclick={() => app.act(() => continueAsChat(chat.id!))}>
                 Continue as a chat
               </button>
+              <button class="primary done" bind:this={done} onclick={dismiss}>Done</button>
             </div>
           {/if}
         {/if}
@@ -255,6 +262,9 @@
     display: flex;
     flex-wrap: wrap;
     gap: 0.5rem;
+  }
+  .done {
+    margin-left: auto;
   }
   .actions:empty {
     display: none;
