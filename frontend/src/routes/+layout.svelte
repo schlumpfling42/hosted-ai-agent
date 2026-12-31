@@ -39,11 +39,13 @@
   });
 
   // The chat list follows what happens elsewhere: other tabs, other devices, answers in the background.
-  const working = $derived(app.chats.some((c) => c.running));
+  const working = $derived([...app.chats, ...app.history].some((c) => c.running));
   $effect(() => {
     if (!app.config) return;
     const refresh = () => {
-      if (document.visibilityState === "visible") app.loadChats().catch(() => {});
+      if (document.visibilityState !== "visible") return;
+      app.loadChats().catch(() => {});
+      if (app.history.some((e) => e.running)) app.loadHistory().catch(() => {});
     };
     const timer = setInterval(refresh, working ? 2500 : 30_000);
     document.addEventListener("visibilitychange", refresh);

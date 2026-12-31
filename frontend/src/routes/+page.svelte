@@ -1,174 +1,159 @@
-<!-- The start page: one request, a few short questions at most, and done. -->
+<!-- The start page: a tile for each thing that the agent can be used for. A new kind of work is one more tile. -->
 <script lang="ts">
-  import { onMount, untrack } from "svelte";
-  import { fade, fly } from "svelte/transition";
-  import { goto } from "$app/navigation";
+  import { fly } from "svelte/transition";
+  import type { ChatSummary } from "#lib/api.ts";
   import { app } from "#lib/app.svelte.ts";
   import { at } from "#lib/at.ts";
   import Bot from "#lib/Bot.svelte";
-  import { Chat } from "#lib/chat.svelte.ts";
-  import Composer from "#lib/Composer.svelte";
-  import Icon from "#lib/Icon.svelte";
-  import Messages from "#lib/Messages.svelte";
-  import { quick, rise } from "#lib/motion.ts";
-  import { continueAsChat } from "#lib/quick.ts";
-  import QuickList from "#lib/QuickList.svelte";
-  import type { PageProps } from "./$types";
+  import Icon, { type IconName } from "#lib/Icon.svelte";
+  import { rise } from "#lib/motion.ts";
 
-  let { data }: PageProps = $props();
-  let chat = $state.raw(untrack(() => new Chat(data.running ?? undefined, true)));
-  let composer: Composer;
-  const draft = app.draft("/");
-  draft.model ||= app.config?.default_model ?? "";
-  const over = $derived(chat.id !== null && !chat.busy);
-
-  const focus = () => {
-    if (matchMedia("(hover: hover)").matches) composer.focus();
+  type Tile = {
+    path: string;
+    icon: IconName;
+    title: string;
+    text: string;
+    /** The newest entry, and where it is. */
+    last?: { path: string; title: string; status: string };
   };
-  onMount(() => {
-    focus();
-    return () => chat.close();
-  });
-  $effect(() => {
-    if (chat.question) focus();
-  });
 
-  function clear() {
-    chat = new Chat(undefined, true);
-    focus();
+  /** Prefers what needs attention over what is only newer. */
+  function newest<T extends ChatSummary>(entries: T[], path: (entry: T) => string) {
+    const entry = entries.find((e) => e.waiting) ?? entries.find((e) => e.running) ?? entries[0];
+    const status = entry?.waiting ? "Waiting for your answer" : entry?.running ? "Working on it" : "Last";
+    return entry && { path: path(entry), title: entry.title, status };
   }
 
-  /** Sends an answer if the agent asked something, and a new request otherwise. */
-  async function send() {
-    const { text } = draft;
-    draft.text = "";
-    try {
-      if (chat.question) return await chat.reply(text);
-      if (over) chat = new Chat(undefined, true);
-      chat.modelId = draft.model;
-      await chat.send(text, [], () => {});
-    } catch (error) {
-      draft.text ||= text;
-      throw error;
-    }
-  }
-
-  /** Takes along what is already written. */
-  function startChat() {
-    const target = app.draft("/new");
-    if (draft.text.trim()) {
-      target.text = [target.text.trimEnd(), draft.text].filter(Boolean).join("\n");
-      draft.text = "";
-    }
-    return goto(at("/new"));
-  }
+  const tiles: Tile[] = $derived([
+    {
+      path: "/quick",
+      icon: "bolt",
+      title: "Quick prompt",
+      text: "One request, done right away",
+      last: newest(app.history, (e) => (e.running ? "/quick" : "/history")),
+    },
+    {
+      path: "/new",
+      icon: "chat",
+      title: "Chat",
+      text: "Longer work, with files",
+      last: newest(app.chats, (c) => `/chat/${c.id}`),
+    },
+  ]);
 </script>
 
-<svelte:head><title>{chat.question || chat.waiting ? "? " : chat.busy ? "● " : ""}Agent</title></svelte:head>
+<svelte:head><title>Agent</title></svelte:head>
 
-<header>
-  <button class="ghost" onclick={() => app.act(startChat)}><Icon name="plus" /> New chat</button>
-</header>
-
-<div class="stage">
-  {#if chat.items.length}
-    {#key chat}
-      <div class="layer" in:fade={quick()}><Messages {chat} /></div>
-    {/key}
-  {:else}
-    <div class="layer start" in:fade={quick()}>
-      <Bot size={96} follow mood={draft.text ? "writing" : "idle"} />
-      <h2>What can I do for you?</h2>
-      {#if app.history.length}
-        <section aria-label="Recent quick prompts">
-          <QuickList entries={app.history.slice(0, 3)} />
-          <a href={at("/history")}>All quick prompts</a>
-        </section>
-      {:else}
-        <p class="hint">Ask for one thing, such as “Turn off the kitchen light”.</p>
-      {/if}
-    </div>
-  {/if}
+<div class="home">
+  <Bot size={88} follow />
+  <h1>What can I do for you?</h1>
+  <ul>
+    {#each tiles as { path, icon, title, text, last }, i (path)}
+      <li in:fly|global={{ ...rise(16), delay: 60 * i }}>
+        <a class="open" href={at(path)}>
+          <span class="icon"><Icon name={icon} size={26} /></span>
+          <strong>{title}</strong>
+          <span class="hint">{text}</span>
+        </a>
+        {#if last}
+          <a class="last" href={at(last.path)}>
+            <span class={["status", { live: last.status !== "Last" }]}>{last.status}</span>
+            <span class="title">{last.title}</span>
+          </a>
+        {/if}
+      </li>
+    {/each}
+  </ul>
 </div>
 
-{#if chat.question}
-  <div class="choices" in:fly={rise(8)} role="group" aria-label="Answers">
-    {#each chat.question.options as option, i (i)}
-      <button class={{ primary: i === 0 }} onclick={() => app.act(() => chat.reply(option))}>{option}</button>
-    {/each}
-    <button class="ghost" onclick={() => app.act(() => chat.stop())}>Cancel</button>
-  </div>
-{:else if over}
-  <div class="choices" in:fly={rise(8)}>
-    <button onclick={clear}><Icon name="check" size={17} /> Done</button>
-    <button class="ghost" onclick={() => app.act(() => continueAsChat(chat.id!))}>
-      <Icon name="chat" size={17} /> Continue as a chat
-    </button>
-  </div>
-{/if}
-<Composer
-  bind:this={composer}
-  {draft}
-  running={chat.busy && !chat.question}
-  send={() => app.act(send)}
-  stop={() => chat.stop()}
-  placeholder={chat.question ? "Or type your answer" : "Ask for one thing"}
-  files={false}
-/>
-
 <style>
-  header {
-    display: flex;
-    justify-content: flex-end;
-    min-height: 3.6rem;
-    padding: 0.5rem 1rem;
-  }
-  header button,
-  .choices button {
-    display: flex;
-    align-items: center;
-    gap: 0.4rem;
-  }
-  .stage {
-    position: relative;
+  .home {
     flex: 1;
     min-height: 0;
-  }
-  .layer {
-    position: absolute;
-    inset: 0;
-  }
-  .start {
     overflow-y: auto;
     display: grid;
     align-content: safe center;
     justify-items: center;
-    gap: 1.2rem;
-    padding: 1rem 1.25rem;
+    gap: 1.3rem;
+    padding: 4rem 1.25rem 2rem;
+  }
+  h1 {
+    margin: 0;
+    font-size: clamp(1.7rem, 5vw, 2.6rem);
+    line-height: 1.2;
+    letter-spacing: -0.02em;
     text-align: center;
   }
-  h2,
-  .start p {
-    margin: 0;
-  }
-  h2 {
-    font-size: clamp(1.7rem, 5vw, 2.6rem);
-    letter-spacing: -0.02em;
-  }
-  section {
+  ul {
     display: grid;
-    gap: 0.8rem;
-    width: min(34rem, 100%);
-    margin-top: 0.6rem;
+    grid-template-columns: repeat(auto-fit, minmax(9.5rem, 1fr));
+    gap: 0.9rem;
+    width: min(38rem, 100%);
+    margin: 0.6rem 0 0;
+    padding: 0;
+    list-style: none;
   }
-  .choices {
+  li {
     display: flex;
-    flex-wrap: wrap;
-    gap: 0.5rem;
-    width: min(48rem, 100% - 2.5rem);
-    margin: 0.4rem auto 0.8rem;
+    flex-direction: column;
+    min-width: 0;
+    overflow: hidden;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 22px;
+    box-shadow: var(--shadow);
+    transition: border-color 0.15s;
   }
-  .choices button {
-    border-radius: 99px;
+  li:hover {
+    border-color: var(--accent);
+  }
+  a {
+    color: inherit;
+    text-decoration: none;
+  }
+  a:focus-visible {
+    outline-offset: -3px;
+    border-radius: 22px;
+  }
+  .open {
+    flex: 1;
+    display: grid;
+    align-content: start;
+    gap: 0.15rem;
+    padding: 1.1rem 1.1rem 1rem;
+  }
+  .open .icon {
+    width: 3rem;
+    height: 3rem;
+    margin-bottom: 0.7rem;
+    border-radius: 14px;
+    color: var(--accent);
+    background: color-mix(in srgb, var(--accent) 15%, transparent);
+  }
+  strong {
+    font: 650 1.2rem/1.3 var(--display);
+  }
+  .last {
+    display: grid;
+    padding: 0.6rem 1.1rem 0.75rem;
+    font-size: 0.9rem;
+    line-height: 1.4;
+    border-top: 1px solid var(--line);
+  }
+  .last:hover {
+    background: color-mix(in srgb, var(--ink) 5%, transparent);
+  }
+  .status {
+    font-size: 0.8rem;
+    color: var(--muted);
+  }
+  .status.live {
+    font-weight: 600;
+    color: var(--warm);
+  }
+  .title {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 </style>

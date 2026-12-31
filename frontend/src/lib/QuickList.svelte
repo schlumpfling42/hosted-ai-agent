@@ -31,7 +31,7 @@
       <div class="what">
         <strong>{title}</strong>
         {#if outcome === "running"}
-          <a href={at("/")}>{waiting ? "Waiting for your answer" : "Working on it"}</a>
+          <a href={at("/quick")}>{waiting ? "Waiting for your answer" : "Working on it"}</a>
         {:else}
           <p>{note}</p>
         {/if}

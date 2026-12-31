@@ -50,8 +50,8 @@
 
 <svelte:window {onkeydown} />
 
-<div class="brand"><Bot size={30} /> Agent</div>
-<a class="button primary" href={at("/")}><Icon name="bolt" /> Quick prompt</a>
+<a class="brand" href={at("/")} aria-label="Agent, start page"><Bot size={30} /> Agent</a>
+<a class="button primary" href={at("/quick")}><Icon name="bolt" /> Quick prompt</a>
 <a class="button new" href={at("/new")}><Icon name="plus" /> New chat</a>
 <label class="search">
   <Icon name="search" size={17} />
@@ -117,6 +117,8 @@
     gap: 0.6rem;
     padding: 0.4rem 0.5rem 0.7rem;
     font: 700 1.25rem var(--display);
+    color: inherit;
+    text-decoration: none;
   }
   .new {
     margin-top: 0.4rem;
