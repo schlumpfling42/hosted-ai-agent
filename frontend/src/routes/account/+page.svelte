@@ -26,6 +26,25 @@
 
 <Panel title="Account">
   <p>Signed in as {data.email}</p>
+  {#if app.config?.voice}
+    <h2>Voice</h2>
+    <label>
+      <input
+        type="checkbox"
+        role="switch"
+        checked={app.liveText}
+        onchange={(event) => app.setLiveText(event.currentTarget.checked)}
+      />
+      <span>
+        <strong>Check speech before sending</strong>
+        <span class="hint">
+          Your words appear in the message box while you speak. You can correct them, and then send them
+          yourself. This applies to this browser.
+        </span>
+      </span>
+    </label>
+    <h2>Sign-ins</h2>
+  {/if}
   <ul>
     {#each data.sessions as session (session.id)}
       <li transition:slide={quick()} animate:flip={shuffle()}>
@@ -39,3 +58,32 @@
     {/each}
   </ul>
 </Panel>
+
+<style>
+  h2 {
+    margin: 1.6rem 0 0.6rem;
+    font-size: 1.1rem;
+  }
+  label {
+    display: flex;
+    align-items: start;
+    gap: 0.8rem;
+    padding: 0.8rem 1rem;
+    line-height: 1.4;
+    cursor: pointer;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 16px;
+  }
+  input {
+    flex: none;
+    width: 1.2rem;
+    height: 1.2rem;
+    margin: 0.1rem 0 0;
+    accent-color: var(--accent);
+  }
+  strong {
+    display: block;
+    font-weight: 600;
+  }
+</style>

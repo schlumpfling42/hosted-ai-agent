@@ -83,6 +83,8 @@ class App {
   toast = $state("");
   signIn = $state.raw<{ label: string; url: string; host: string } | null>(null);
   theme = $state<Theme>("auto");
+  /** Shows speech as text while someone speaks, and leaves it to them to send it. */
+  liveText = $state(false);
   /** The server can't be reached. */
   offline = $state(false);
   installPrompt = $state.raw<InstallPrompt | null>(null);
@@ -151,6 +153,11 @@ class App {
     document.documentElement.style.colorScheme = theme === "auto" ? "" : theme;
     localStorage.setItem("theme", theme);
     this.paintFrame();
+  }
+
+  setLiveText(on: boolean) {
+    this.liveText = on;
+    localStorage.setItem("live-text", on ? "on" : "off");
   }
 
   /** Gives the phone's status bar the colour of the page. */

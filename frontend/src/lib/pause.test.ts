@@ -3,7 +3,10 @@ import { PauseDetector } from "./pause.ts";
 
 /** Plays [loudness, milliseconds] parts, and tells how it ended and when. */
 function play(...parts: [number, number][]) {
-  const detector = new PauseDetector();
+  return playWith(new PauseDetector(), ...parts);
+}
+
+function playWith(detector: PauseDetector, ...parts: [number, number][]) {
   let time = 0;
   for (const [level, length] of parts) {
     for (let t = 0; t < length; t += PauseDetector.tick) {
@@ -33,4 +36,11 @@ test("stops after a minute", () => {
     [0.002, 200],
   ]);
   expect(play(...words.flat())).toEqual(["done", 60_000]);
+});
+
+test("waits longer when asked to, and tells how long it has been quiet", () => {
+  const detector = new PauseDetector(3000, 300_000);
+  expect(playWith(detector, [0, 200], [0.1, 1000], [0.002, 2000])).toEqual(["listening", 3200]);
+  expect([detector.heard, detector.quiet]).toEqual([true, 2000]);
+  expect(playWith(detector, [0.1, 500], [0.002, 5000])).toEqual(["done", 3500]);
 });
