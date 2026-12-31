@@ -26,6 +26,8 @@ class ToolContext(Protocol):
     conversation_id: str
     history: list[HistoryMessage]
     """The chat so far."""
+    time_zone: str
+    """Where the person is, such as Europe/Berlin."""
 
     async def account(self) -> dict[str, Any]:
         """What finish_sign_in returned for this user. Only for an AccountPlugin. Raises SignInRequired."""
@@ -104,6 +106,15 @@ class Tool:
     """The plugin that it comes from. The loader fills it in."""
     preview: Callable[[dict[str, Any]], Awaitable[str]] | None = None
     """Says what the arguments stand for, when the user is asked."""
+
+
+def has_outside_text(history: list[HistoryMessage]) -> bool:
+    """Whether a web page or a connector had a chance to talk the agent into something."""
+    return any(
+        b["type"] == "tool_call" and (b["name"] in ("web_search", "read_web_page") or "__" in b["name"])
+        for message in history
+        for b in message.blocks
+    )
 
 
 def tool(

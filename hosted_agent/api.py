@@ -3,21 +3,21 @@
 import json
 import logging
 from typing import Annotated, Any, Literal
-from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import FileResponse, RedirectResponse, StreamingResponse
 from mcp.client.oauth import OAuthError, PreRegistrationRequiredError
-from pydantic import AfterValidator, BaseModel, Field
+from pydantic import BaseModel, Field
 from sqlalchemy import delete, select
 
 from .accounts import SignInError
 from .auth import Identity, current
 from .connectors import Connector
-from .db import Conversation, Message, StoredFile, now
+from .db import Conversation, Message, PlainText, Schedule, StoredFile, now
 from .files import FileTooLarge
 from .providers.base import IMAGE_TYPES
 from .quick import CONTINUED, INSTRUCTIONS
+from .schedules import Change, ScheduleError, is_paused, local_time
 from .speech import FORMATS, SpeechError
 
 logger = logging.getLogger(__name__)
@@ -25,8 +25,6 @@ router = APIRouter(prefix="/api")
 Me = Annotated[Identity, Depends(current)]
 INLINE_TEXT = 20_000
 MAX_SPEECH_BYTES = 10_000_000
-# PostgreSQL can't store this character.
-Text = Annotated[str, AfterValidator(lambda text: text.replace("\0", ""))]
 
 
 @router.get("/config")
@@ -53,14 +51,16 @@ class NewConversation(BaseModel):
 
 
 class ConversationChange(BaseModel):
-    title: Text | None = Field(default=None, min_length=1, max_length=200)
+    title: PlainText | None = Field(default=None, min_length=1, max_length=200)
     model_id: str | None = None
     quick: Literal[False] | None = None
-    """Turns a finished quick prompt into a normal chat."""
+    """Turns a finished quick prompt, or the result of a scheduled task, into a normal chat."""
+    unread: Literal[False] | None = None
+    """The person has seen the result of a scheduled task."""
 
 
 class NewMessage(BaseModel):
-    text: Text = Field(default="", max_length=400_000)
+    text: PlainText = Field(default="", max_length=400_000)
     file_ids: list[str] = Field(default=[], max_length=20)
     time_zone: str = Field(default="", max_length=64)
     """Where the person is, such as Europe/Berlin. It decides what "today" and "at three" mean."""
@@ -77,13 +77,6 @@ def _summary(request: Request, c: Conversation) -> dict[str, Any]:
         "waiting": bool(run and run.waiting),
         "quick": c.quick,
     }
-
-
-def _local_time(time_zone: str) -> str:
-    try:
-        return f"{now().astimezone(ZoneInfo(time_zone)):%A %Y-%m-%d %H:%M}, time zone {time_zone}"
-    except (ValueError, OSError, ZoneInfoNotFoundError):
-        return f"{now():%A %Y-%m-%d %H:%M} UTC"
 
 
 def _check_model(request: Request, model_id: str) -> None:
@@ -120,6 +113,7 @@ async def list_quick_prompts(request: Request, me: Me) -> list[dict[str, Any]]:
             .where(
                 Conversation.user_id == me.user.id,
                 Conversation.quick.is_(True),
+                Conversation.schedule_id.is_(None),
                 Conversation.outcome.is_not(None),
             )
             .order_by(Conversation.created_at.desc())
@@ -133,7 +127,7 @@ def _quick_entry(request: Request, c: Conversation) -> dict[str, Any]:
     outcome, note = c.outcome, c.note
     if outcome == "running" and not entry["running"]:
         outcome, note = "stopped", "The service was restarted before this was finished."
-    return {**entry, "outcome": outcome, "note": note, "created_at": c.created_at}
+    return {**entry, "outcome": outcome, "note": note, "unread": c.unread, "created_at": c.created_at}
 
 
 @router.post("/conversations", status_code=201)
@@ -162,7 +156,8 @@ async def get_conversation(conversation_id: str, request: Request, me: Me) -> di
             {"id": m.id, "role": m.role, "blocks": _visible(m.blocks), "created_at": m.created_at}
             for m in rows
         ]
-    return {**_summary(request, conversation), "messages": messages, "run_id": run.id if run else None}
+    entry = (_quick_entry if conversation.quick else _summary)(request, conversation)
+    return {**entry, "messages": messages, "run_id": run.id if run else None}
 
 
 def _visible(blocks: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -186,10 +181,13 @@ async def change_conversation(
         conversation = await session.get(Conversation, conversation_id)
         conversation.title = body.title or conversation.title
         conversation.model_id = body.model_id or conversation.model_id
+        if body.unread is False:
+            conversation.unread = False
         if body.quick is False and conversation.quick:
             if conversation_id in request.app.state.runs.active:
                 raise HTTPException(409, "The agent is still working on this")
             conversation.quick, conversation.updated_at = False, now()
+            conversation.schedule_id, conversation.unread = None, False
     return _summary(request, conversation)
 
 
@@ -227,7 +225,7 @@ async def send_message(conversation_id: str, body: NewMessage, request: Request,
     if body.text.strip():
         blocks.append({"type": "text", "text": body.text})
     # Part of the message rather than the system prompt, so that earlier turns never change.
-    blocks.append({"type": "context", "text": f"[Sent {_local_time(body.time_zone)}]"})
+    blocks.append({"type": "context", "text": f"[Sent {local_time(now(), body.time_zone)}]"})
     if conversation.quick:
         if conversation.outcome:
             raise HTTPException(409, "This quick prompt is over. Continue it as a chat, or start a new one.")
@@ -235,7 +233,7 @@ async def send_message(conversation_id: str, body: NewMessage, request: Request,
     elif conversation.outcome:
         blocks.append({"type": "context", "text": CONTINUED})
 
-    run = state.runs.reserve(me.user.id, conversation_id, conversation.quick)
+    run = state.runs.reserve(me.user.id, conversation_id, quick=conversation.quick, time_zone=body.time_zone)
     if run is None:
         raise HTTPException(409, "The agent is still working on the last message")
     try:
@@ -253,6 +251,67 @@ async def send_message(conversation_id: str, body: NewMessage, request: Request,
         state.runs.release(run)
         raise
     return {"run_id": run.id}
+
+
+# --- Scheduled tasks ---
+
+SHOWN_RESULTS = 10
+
+
+async def _schedule(request: Request, me: Identity, schedule_id: str) -> Schedule:
+    found = await request.app.state.schedules.get(me.user.id, schedule_id)
+    if found is None:
+        raise HTTPException(404, "Scheduled task not found")
+    return found
+
+
+@router.get("/schedules")
+async def list_schedules(request: Request, me: Me) -> list[dict[str, Any]]:
+    """Each task, with its newest results."""
+    schedules = await request.app.state.schedules.list_for(me.user.id)
+    async with request.app.state.db.session() as session:
+        entries = []
+        for s in schedules:
+            results = await session.scalars(
+                select(Conversation)
+                .where(Conversation.schedule_id == s.id)
+                .order_by(Conversation.created_at.desc())
+                .limit(SHOWN_RESULTS)
+            )
+            entries.append(
+                {
+                    "id": s.id,
+                    "title": s.title,
+                    "prompt": s.prompt,
+                    "timing": s.timing,
+                    "time_zone": s.time_zone,
+                    "paused": is_paused(s),
+                    "paused_until": s.paused_until if is_paused(s) else None,
+                    "next_run_at": s.next_run_at,
+                    "results": [_quick_entry(request, c) for c in results],
+                }
+            )
+    return entries
+
+
+@router.patch("/schedules/{schedule_id}", status_code=204)
+async def change_schedule(schedule_id: str, body: Change, request: Request, me: Me) -> None:
+    schedule = await _schedule(request, me, schedule_id)
+    try:
+        await request.app.state.schedules.change(schedule, body)
+    except ScheduleError as exc:
+        raise HTTPException(409, str(exc)) from None
+
+
+@router.post("/schedules/{schedule_id}/run", status_code=202)
+async def run_schedule(schedule_id: str, request: Request, me: Me) -> dict[str, str]:
+    schedule = await _schedule(request, me, schedule_id)
+    return {"conversation_id": await request.app.state.schedules.run(schedule)}
+
+
+@router.delete("/schedules/{schedule_id}", status_code=204)
+async def delete_schedule(schedule_id: str, request: Request, me: Me) -> None:
+    await request.app.state.schedules.delete(await _schedule(request, me, schedule_id))
 
 
 # --- Runs ---
@@ -301,7 +360,7 @@ async def answer_approval(
 
 
 class Reply(BaseModel):
-    text: Text = Field(min_length=1, max_length=4000)
+    text: PlainText = Field(min_length=1, max_length=4000)
 
 
 @router.post("/runs/{run_id}/questions/{question_id}", status_code=204)
@@ -389,8 +448,8 @@ async def delete_file(file_id: str, request: Request, me: Me) -> None:
 
 
 class NewConnector(BaseModel):
-    label: Text = Field(min_length=1, max_length=80)
-    url: Text = Field(min_length=1, max_length=2000)
+    label: PlainText = Field(min_length=1, max_length=80)
+    url: PlainText = Field(min_length=1, max_length=2000)
 
 
 class ConnectorChange(BaseModel):

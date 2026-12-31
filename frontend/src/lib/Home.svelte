@@ -5,6 +5,7 @@
   import { app } from "./app.svelte.ts";
   import { at } from "./at.ts";
   import Bot from "./Bot.svelte";
+  import { soon } from "./format.ts";
   import Icon, { type IconName } from "./Icon.svelte";
   import { rise } from "./motion.ts";
 
@@ -14,14 +15,34 @@
     title: string;
     text: string;
     /** The newest entry, and where it is. */
-    last?: { path: string; title: string; status: string };
+    last?: { path: string; title: string; status: string; live?: boolean };
   };
+
+  /** A result that nobody has read comes first, and otherwise what runs next. */
+  const scheduled = $derived.by(() => {
+    const results = app.schedules.flatMap((s) => s.results);
+    results.sort((a, b) => b.created_at.localeCompare(a.created_at));
+    const result =
+      results.find((r) => r.waiting) ?? results.find((r) => r.running) ?? results.find((r) => r.unread);
+    if (result) {
+      const status = result.waiting
+        ? "Waiting for your answer"
+        : result.running
+          ? "Working on it"
+          : "New result";
+      return { path: `/scheduled/${result.id}`, title: result.title, status, live: true };
+    }
+    const [next] = app.schedules
+      .filter((s) => s.next_run_at)
+      .sort((a, b) => a.next_run_at!.localeCompare(b.next_run_at!));
+    return next && { path: "/scheduled", title: next.title, status: `Next: ${soon(next.next_run_at!)}` };
+  });
 
   /** Prefers what needs attention over what is only newer. */
   function newest<T extends ChatSummary>(entries: T[], path: (entry: T) => string) {
     const entry = entries.find((e) => e.waiting) ?? entries.find((e) => e.running) ?? entries[0];
     const status = entry?.waiting ? "Waiting for your answer" : entry?.running ? "Working on it" : "Last";
-    return entry && { path: path(entry), title: entry.title, status };
+    return entry && { path: path(entry), title: entry.title, status, live: status !== "Last" };
   }
 
   const tiles: Tile[] = $derived([
@@ -38,6 +59,13 @@
       title: "Chat",
       text: "Longer work, with files",
       last: newest(app.chats, (c) => `/chat/${c.id}`),
+    },
+    {
+      path: "/scheduled",
+      icon: "clock",
+      title: "Scheduled",
+      text: "Done by itself, at set times",
+      last: scheduled,
     },
   ]);
 </script>
@@ -57,7 +85,7 @@
         </a>
         {#if last}
           <a class="last" href={at(last.path)}>
-            <span class={["status", { live: last.status !== "Last" }]}>{last.status}</span>
+            <span class={["status", { live: last.live }]}>{last.status}</span>
             <span class="title">{last.title}</span>
           </a>
         {/if}

@@ -16,8 +16,7 @@ from urllib.parse import urlencode, urlsplit
 import httpx2
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from ..providers.base import HistoryMessage
-from .base import AccountPlugin, SignInRequired, Tool, ToolContext, ToolError, tool
+from .base import AccountPlugin, SignInRequired, Tool, ToolContext, ToolError, has_outside_text, tool
 
 REGISTRY_SECONDS = 60
 SETTLE_SECONDS = 1.0
@@ -266,15 +265,6 @@ def _matches(patterns: list[str], entity: str, area: str) -> bool:
         elif fnmatchcase(entity, pattern):
             return True
     return False
-
-
-def _has_outside_text(history: list[HistoryMessage]) -> bool:
-    """Whether a web page or a connector had a chance to talk the agent into something."""
-    return any(
-        b["type"] == "tool_call" and (b["name"] in ("web_search", "read_web_page") or "__" in b["name"])
-        for message in history
-        for b in message.blocks
-    )
 
 
 # --- The plugin ---
@@ -576,7 +566,7 @@ class HomeAssistantPlugin(AccountPlugin):
             for d in chosen
         ):
             return what
-        if _has_outside_text(context.history):
+        if has_outside_text(context.history):
             return f"{what} This chat has web pages or connector data in it, which can mislead the agent."
         return None
 

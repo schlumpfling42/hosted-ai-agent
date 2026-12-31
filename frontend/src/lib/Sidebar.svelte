@@ -27,7 +27,10 @@
     return list;
   });
 
+  const news = $derived(app.schedules.flatMap((s) => s.results).filter((r) => r.unread || r.waiting).length);
+
   const PAGES: { path: string; icon: IconName; label: string }[] = [
+    { path: "/scheduled", icon: "clock", label: "Scheduled" },
     { path: "/history", icon: "history", label: "History" },
     { path: "/files", icon: "file", label: "Files" },
     { path: "/connectors", icon: "plug", label: "Connectors" },
@@ -89,7 +92,10 @@
 </ul>
 
 {#each PAGES as { path, icon, label } (path)}
-  <a class="row" href={at(path)} aria-current={current(path)}><Icon name={icon} /> {label}</a>
+  <a class="row" href={at(path)} aria-current={current(path)}>
+    <Icon name={icon} /> <span>{label}</span>
+    {#if path === "/scheduled" && news}<em>{news} new</em>{/if}
+  </a>
 {/each}
 {#if app.installPrompt}
   <button class="ghost row install" onclick={() => app.act(() => app.install())}>

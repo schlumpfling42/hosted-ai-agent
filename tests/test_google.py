@@ -10,9 +10,10 @@ from starlette.applications import Starlette
 from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 
-from hosted_agent.api import _local_time
 from hosted_agent.config import McpServerConfig
 from hosted_agent.connectors import tool_name
+from hosted_agent.db import now
+from hosted_agent.schedules import local_time
 
 from .conftest import free_port, serve
 from .fakes import FakeOAuth, call, mcp_server
@@ -226,6 +227,6 @@ def test_settings_that_make_no_sense():
 
 
 def test_the_time_is_local():
-    assert _local_time("America/Los_Angeles").endswith("time zone America/Los_Angeles")
+    assert local_time(now(), "America/Los_Angeles").endswith("time zone America/Los_Angeles")
     for unknown in ("", "Mars/Base", "../etc/passwd", "/etc"):
-        assert _local_time(unknown).endswith("UTC")
+        assert local_time(now(), unknown).endswith("UTC")
