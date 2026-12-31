@@ -4,6 +4,7 @@
   import { goto, invalidate } from "$app/navigation";
   import { api, type StoredFile } from "#lib/api.ts";
   import { app } from "#lib/app.svelte.ts";
+  import { at } from "#lib/at.ts";
   import { downloadUrl, isImage, size, when } from "#lib/format.ts";
   import Icon from "#lib/Icon.svelte";
   import { quick, shuffle } from "#lib/motion.ts";
@@ -18,7 +19,7 @@
 
   function useInChat(file: StoredFile) {
     app.draft().attach(file);
-    return goto(app.chatPath);
+    return goto(at(app.chatPath));
   }
 
   async function remove(file: StoredFile) {

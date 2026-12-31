@@ -28,6 +28,7 @@
   });
 
   const PAGES: { path: string; icon: IconName; label: string }[] = [
+    { path: "/history", icon: "history", label: "History" },
     { path: "/files", icon: "file", label: "Files" },
     { path: "/connectors", icon: "plug", label: "Connectors" },
     { path: "/account", icon: "person", label: "Account" },
@@ -50,7 +51,8 @@
 <svelte:window {onkeydown} />
 
 <div class="brand"><Bot size={30} /> Agent</div>
-<a class="button primary" href={at("/")}><Icon name="plus" /> New chat</a>
+<a class="button primary" href={at("/")}><Icon name="bolt" /> Quick prompt</a>
+<a class="button new" href={at("/new")}><Icon name="plus" /> New chat</a>
 <label class="search">
   <Icon name="search" size={17} />
   <input
@@ -116,7 +118,11 @@
     padding: 0.4rem 0.5rem 0.7rem;
     font: 700 1.25rem var(--display);
   }
-  .primary {
+  .new {
+    margin-top: 0.4rem;
+  }
+  .primary,
+  .new {
     display: flex;
     align-items: center;
     justify-content: center;

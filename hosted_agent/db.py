@@ -7,7 +7,7 @@ from typing import Any
 
 from alembic import command
 from alembic.config import Config
-from sqlalchemy import JSON, DateTime, ForeignKey, String, Text, TypeDecorator, UniqueConstraint, event
+from sqlalchemy import JSON, DateTime, ForeignKey, String, Text, TypeDecorator, UniqueConstraint, event, false
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
@@ -63,6 +63,12 @@ class Conversation(Base):
     model_id: Mapped[str] = mapped_column(String(100))
     system_prompt: Mapped[str] = mapped_column(Text)
     """Fixed when the chat starts, so that later config changes don't invalidate its history."""
+    quick: Mapped[bool] = mapped_column(default=False, server_default=false())
+    """A quick prompt, which has one run and is then listed in the history. See quick.py."""
+    outcome: Mapped[str | None] = mapped_column(String(16))
+    """Only for a quick prompt: running, done, stopped or error."""
+    note: Mapped[str] = mapped_column(Text, default="", server_default="")
+    """Only for a quick prompt: what came of it."""
     created_at: Mapped[datetime] = mapped_column(default=now)
     updated_at: Mapped[datetime] = mapped_column(default=now)
 

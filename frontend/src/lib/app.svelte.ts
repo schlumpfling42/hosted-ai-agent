@@ -1,5 +1,13 @@
 import { SvelteSet } from "svelte/reactivity";
-import { api, ApiError, upload, type ChatSummary, type Config, type StoredFile } from "./api.ts";
+import {
+  api,
+  ApiError,
+  upload,
+  type ChatSummary,
+  type Config,
+  type QuickEntry,
+  type StoredFile,
+} from "./api.ts";
 import { at } from "./at.ts";
 import { isImage, downloadUrl } from "./format.ts";
 import { takeShares } from "./share.ts";
@@ -66,6 +74,8 @@ class Draft {
 class App {
   config = $state.raw<Config | null>(null);
   chats = $state<ChatSummary[]>([]);
+  /** Quick prompts, the newest first. */
+  history = $state.raw<QuickEntry[]>([]);
   /** Chats whose answer finished while another page was open. */
   unread = new SvelteSet<string>();
   toast = $state("");
@@ -75,7 +85,7 @@ class App {
   offline = $state(false);
   installPrompt = $state.raw<InstallPrompt | null>(null);
   /** The page of the chat that was open last, and whether it is on screen. */
-  chatPath = $state("/");
+  chatPath = $state("/new");
   chatVisible = $state(false);
 
   #drafts = new Map<string, Draft>();
@@ -117,10 +127,14 @@ class App {
     this.chats = chats;
   };
 
+  loadHistory = async () => {
+    this.history = await api<QuickEntry[]>("/api/quick");
+  };
+
   /** Puts what other apps shared into the message box of a new chat. Returns whether there was anything. */
   async receiveShares() {
     const { files, text } = await takeShares(at("/"));
-    const draft = this.draft("/");
+    const draft = this.draft("/new");
     if (text) draft.text = draft.text.trim() ? `${draft.text.trimEnd()}\n${text}` : text;
     void draft.upload(files); // Shows its own errors.
     return files.length > 0 || text !== "";

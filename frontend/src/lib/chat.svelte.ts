@@ -5,6 +5,7 @@ import {
   type ChatSummary,
   type Conversation,
   type Decision,
+  type Question,
   type RunEvent,
   type ToolCall,
   type ToolResult,
@@ -39,6 +40,8 @@ export class Chat {
   activity = $state.raw<Activity | null>(null);
   /** The agent has just finished an answer. */
   finished = $state(false);
+  /** What the agent wants to know before it goes on. Only in a quick prompt. */
+  question = $state.raw<Question | null>(null);
 
   /** The agent has asked for permission. */
   waiting = $derived(this.items.some((i) => i.kind === "call" && i.approval));
@@ -48,7 +51,11 @@ export class Chat {
   #frame = 0;
   #skew = Infinity;
 
-  constructor(conversation?: Conversation) {
+  /** A quick prompt gets one answer, and is then in the history instead of the chat list. */
+  constructor(
+    conversation?: Conversation,
+    readonly quick = false,
+  ) {
     if (conversation) this.#show(conversation);
   }
 
@@ -62,7 +69,9 @@ export class Chat {
     this.modelId = model_id;
     const items: Item[] = [];
     // A run in progress replays its events from the start, so show only what came before it.
-    const shown = run_id ? messages.slice(0, messages.findLastIndex((m) => m.role === "user") + 1) : messages;
+    // A quick prompt has only one run, and what the person answered in it is a message too.
+    const start = this.quick ? 0 : messages.findLastIndex((m) => m.role === "user");
+    const shown = run_id ? messages.slice(0, start + 1) : messages;
     for (const { role, blocks } of shown) {
       if (role === "user") {
         items.push({ kind: "user", blocks });
@@ -74,7 +83,7 @@ export class Chat {
         if (block.type === "tool_result") finishCall(items, block);
       }
     }
-    this.items = items;
+    this.items = items.flatMap(asConversation);
     if (run_id) this.#follow(run_id);
   }
 
@@ -94,7 +103,7 @@ export class Chat {
     let created: string | null = null;
     try {
       if (!this.id) {
-        const body = { model_id: this.modelId };
+        const body = { model_id: this.modelId, quick: this.quick };
         created = (await api<ChatSummary>("/api/conversations", { method: "POST", body })).id;
       }
       const id = this.id ?? created!;
@@ -111,6 +120,7 @@ export class Chat {
       if (created) await api(`/api/conversations/${created}`, { method: "DELETE" }).catch(() => {});
       throw error;
     }
+    if (this.quick) return;
     if (created) {
       this.title = (text.trim() || files[0].name).replace(/\s+/g, " ").slice(0, 80);
       remember(this);
@@ -130,6 +140,13 @@ export class Chat {
     });
   }
 
+  async reply(text: string) {
+    await api(`/api/runs/${this.runId}/questions/${this.question!.question_id}`, {
+      method: "POST",
+      body: { text },
+    });
+  }
+
   /** Stops following. The run itself goes on. */
   close = () => {
     this.#draw(true);
@@ -137,6 +154,7 @@ export class Chat {
     this.#source = null;
     this.runId = null;
     this.activity = null;
+    this.question = null;
   };
 
   #follow(runId: string) {
@@ -183,6 +201,18 @@ export class Chat {
       return;
     }
     this.#draw(true);
+    // A question shows up as part of the conversation, not as a tool.
+    if ("name" in event && event.name === ASK_USER) return;
+    if (event.type === "question") {
+      if (!event.written) items.push({ kind: "answer", text: event.text });
+      this.question = event;
+      this.#act("idle", "Waiting for your answer", event.at);
+    }
+    if (event.type === "question_done") {
+      this.question = null;
+      if (event.answer) items.push(said(event.answer));
+      this.#act("thinking", "Thinking", event.at);
+    }
     if (event.type === "tool_draft") {
       this.#act("working", describeTool(event.name), event.at);
       const detail = event.size ? `${event.size.toLocaleString()} characters` : undefined;
@@ -217,11 +247,11 @@ export class Chat {
     }
     if (event.type === "done") {
       if (event.error) items.push({ kind: "error", text: event.error });
-      if (event.status === "stopped") items.push({ kind: "notice", text: "Stopped." });
+      if (event.status === "stopped") items.push({ kind: "notice", text: event.note ?? "Stopped." });
       this.close();
       this.finished = event.status === "done";
       setTimeout(() => (this.finished = false), 2500);
-      app.act(app.loadChats);
+      app.act(this.quick ? app.loadHistory : app.loadChats);
     }
   }
 
@@ -239,6 +269,18 @@ export class Chat {
     else this.items.push({ kind: "answer", text: part });
     if (this.#text) this.#frame = requestAnimationFrame(() => this.#draw());
   }
+}
+
+const ASK_USER = "ask_user";
+const said = (text: string): Item => ({ kind: "user", blocks: [{ type: "text", text }] });
+
+/** Shows a stored question and its answer the way that they looked when they were new. */
+function asConversation(item: Item): Item[] {
+  if (item.kind !== "call" || item.call.name !== ASK_USER) return [item];
+  const { call, result } = item;
+  if (result?.is_error) return [];
+  const text = String((call.input as { question?: unknown }).question ?? "");
+  return [{ kind: "answer", text }, ...(result ? [said(result.text)] : [])];
 }
 
 function findCall(items: Item[], id: string) {

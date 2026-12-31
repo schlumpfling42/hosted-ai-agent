@@ -12,9 +12,20 @@
     running: boolean;
     send: () => void;
     stop: () => unknown;
-    setModel: () => unknown;
+    setModel?: () => unknown;
+    placeholder?: string;
+    /** Whether it takes files too. */
+    files?: boolean;
   };
-  let { draft, running, send, stop, setModel }: Props = $props();
+  let {
+    draft,
+    running,
+    send,
+    stop,
+    setModel = () => {},
+    placeholder = "Message the agent",
+    files = true,
+  }: Props = $props();
   const HINTS = {
     starting: "Turning on the microphone",
     listening: "Listening. Pause when you're done.",
@@ -43,7 +54,7 @@
   }
 
   function onpaste(event: ClipboardEvent) {
-    if (!event.clipboardData?.files.length) return;
+    if (!files || !event.clipboardData?.files.length) return;
     event.preventDefault();
     draft.upload(event.clipboardData.files);
   }
@@ -62,9 +73,9 @@
   }
 
   function onpick() {
-    const files = [...(picker.files ?? [])];
+    const picked = [...(picker.files ?? [])];
     picker.value = "";
-    draft.upload(files);
+    draft.upload(picked);
   }
 </script>
 
@@ -96,16 +107,18 @@
     {/if}
     <textarea
       rows="1"
-      placeholder={voice.state === "off" ? "Message the agent" : HINTS[voice.state]}
+      placeholder={voice.state === "off" ? placeholder : HINTS[voice.state]}
       aria-label="Message"
       bind:this={area}
       bind:value={draft.text}
       {onkeydown}
       {onpaste}></textarea>
     <div class="row">
-      <button type="button" class="ghost icon" aria-label="Attach files" onclick={() => picker.click()}>
-        <Icon name="clip" />
-      </button>
+      {#if files}
+        <button type="button" class="ghost icon" aria-label="Attach files" onclick={() => picker.click()}>
+          <Icon name="clip" />
+        </button>
+      {/if}
       <input type="file" multiple hidden bind:this={picker} onchange={onpick} />
       {#if models.length > 1}
         <select class="ghost" aria-label="Model" bind:value={draft.model} onchange={() => app.act(setModel)}>

@@ -24,8 +24,16 @@ export type ChatSummary = {
   updated_at: string;
   /** The agent is working on an answer right now. */
   running: boolean;
-  /** It has asked for permission, and waits for the answer. */
+  /** It has asked something, and waits for the answer. */
   waiting: boolean;
+  quick: boolean;
+};
+/** A quick prompt in the history. */
+export type QuickEntry = ChatSummary & {
+  outcome: "running" | "done" | "stopped" | "error";
+  /** What came of it. */
+  note: string;
+  created_at: string;
 };
 export type Conversation = ChatSummary & {
   messages: { id: string; role: "user" | "assistant" | "tool"; blocks: Block[] }[];
@@ -34,6 +42,8 @@ export type Conversation = ChatSummary & {
 
 /** A tool call that has to be allowed first. `connector` and `tool` are set for a connector's tool. */
 export type Approval = { approval_id: string; note: string; connector?: string; tool?: string };
+/** What the agent asks in a quick prompt. `written` means that its text is already in the answer. */
+export type Question = { question_id: string; text: string; options: string[]; written: boolean };
 export type Decision = "once" | "always" | "deny";
 
 /** `at` is the server's clock in seconds. */
@@ -44,8 +54,10 @@ export type RunEvent = { at: number } & (
   | ({ type: "tool_end" } & ToolResult)
   | ({ type: "approval"; id: string } & Approval)
   | { type: "approval_done"; id: string; approval_id: string }
+  | ({ type: "question" } & Question)
+  | { type: "question_done"; question_id: string; answer: string | null }
   | { type: "connector"; connector_id: string; label: string; kind: "sign_in" | "error"; message: string }
-  | { type: "done"; status: "done" | "stopped" | "error"; error: string | null }
+  | { type: "done"; status: "done" | "stopped" | "error"; error: string | null; note?: string }
 );
 
 export type Connector = {
