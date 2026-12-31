@@ -8,7 +8,7 @@ export async function load() {
   app.setTheme((localStorage.getItem("theme") as Theme) ?? "auto");
   try {
     app.offline = false;
-    [app.config] = await Promise.all([api<Config>("/api/config"), app.loadChats()]);
+    [app.config] = await Promise.all([api<Config>("/api/config"), app.loadChats(), app.loadSchedules()]);
   } catch (error) {
     app.config = null;
     app.offline = !(error instanceof ApiError);

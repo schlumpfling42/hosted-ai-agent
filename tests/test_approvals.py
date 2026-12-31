@@ -30,7 +30,8 @@ async def test_a_connector_tool_waits_for_a_yes(agent, model):
     model.replies = [[call(ADD, "a", title="Milk"), call(ADD, "b", title="Eggs")], "ok"]
     chat = await agent.new_chat()
     run = await agent.send(chat, "go")
-    first, second = await agent.asked(run, 2)
+    # Calls of one turn run at the same time, so their questions come in any order.
+    first, second = sorted(await agent.asked(run, 2), key=lambda e: e["id"])
     assert (first["id"], first["connector"], first["tool"]) == ("a", "notes", "add_note")
     assert (await agent.call("GET", "/api/conversations"))[0]["waiting"]
     assert not ends(agent.app.state.runs.runs[run].events)

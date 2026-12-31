@@ -55,6 +55,8 @@ export class Chat {
   constructor(
     conversation?: Conversation,
     readonly quick = false,
+    /** Brings the list up to date that this chat is in. */
+    readonly reload: () => Promise<void> = quick ? app.loadHistory : app.loadChats,
   ) {
     if (conversation) this.#show(conversation);
   }
@@ -252,7 +254,9 @@ export class Chat {
       this.close();
       this.finished = event.status === "done";
       setTimeout(() => (this.finished = false), 2500);
-      app.act(this.quick ? app.loadHistory : app.loadChats);
+      app.act(this.reload);
+      const scheduled = (i: Item) => i.kind === "call" && i.call.name.includes("schedule");
+      if (items.some(scheduled)) app.act(app.loadSchedules);
     }
   }
 

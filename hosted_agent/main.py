@@ -25,6 +25,7 @@ from .db import Database, User
 from .files import FileService
 from .plugins.loader import collect_tools, load_plugins
 from .runs import RunService
+from .schedules import SchedulePlugin, ScheduleService
 from .speech import SpeechService
 
 # The build of frontend/. Git does not hold it.
@@ -150,7 +151,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
     plugins = load_plugins(settings.plugins_dir, settings.app.plugins)
     connectors = ConnectorService(db, settings, PluginAccounts(db, settings, plugins))
-    runs = RunService(db, settings, files, connectors, collect_tools(plugins))
+    schedules = ScheduleService(db, settings)
+    tools = collect_tools([*plugins, SchedulePlugin(schedules)])
+    runs = RunService(db, settings, files, connectors, tools)
     speech = SpeechService(settings)
 
     @asynccontextmanager
@@ -162,8 +165,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             for plugin in plugins:
                 await plugin.startup()
                 started.append(plugin)
+            schedules.start(runs)
             yield
         finally:
+            await schedules.close()
             await runs.close()
             for plugin in reversed(started):
                 await plugin.shutdown()
@@ -174,7 +179,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     state = app.state
     state.settings, state.db, state.files, state.plugins = settings, db, files, plugins
     state.connectors, state.runs, state.google = connectors, runs, auth.google_client(settings)
-    state.speech = speech
+    state.speech, state.schedules = speech, schedules
 
     # Holds only the state of a Google sign-in that is under way. Login sessions are in the database.
     app.add_middleware(

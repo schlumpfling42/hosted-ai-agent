@@ -18,11 +18,12 @@ INSTRUCTIONS = f"""\
 {ASK_USER} before you act on it, as in "Do you mean the ceiling light in Matt's room?" \
 Also ask if several things fit.
 - If it is clear what is meant, don't ask. Just do it.
+- If it is for later or repeats, as in "every morning at 6", schedule it and don't do it now.
 - Ask only through {ASK_USER}, one short question at a time, and {MAX_QUESTIONS} at most.
 - End with one short sentence that says what you did or found, with the real names. It is kept as a note in \
 a list. Don't offer more help, and don't end with a question.]"""
 
-CONTINUED = "[The quick prompt is over. From here on this is a normal chat, and its rules no longer apply.]"
+CONTINUED = "[That request is over. From here on this is a normal chat, and its rules no longer apply.]"
 
 
 class Question(BaseModel):

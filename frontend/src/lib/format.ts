@@ -6,6 +6,17 @@ export const size = (n: number) =>
 export const when = (date: string) =>
   new Date(date).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
 
+/** A time in the near future or past: only the hour for today, and the weekday within a week. */
+export function soon(date: string, now = new Date()) {
+  const then = new Date(date);
+  const time = then.toLocaleTimeString([], { timeStyle: "short" });
+  const day = (d: Date) => Math.round(new Date(d).setHours(0, 0, 0, 0) / 86_400_000);
+  const days = day(then) - day(now);
+  if (days === 0) return `today, ${time}`;
+  if (days === 1) return `tomorrow, ${time}`;
+  return days > 1 && days < 7 ? `${then.toLocaleDateString([], { weekday: "long" })}, ${time}` : when(date);
+}
+
 export function duration(seconds: number) {
   const s = Math.max(0, Math.round(seconds));
   return s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${s % 60} s`;
@@ -63,6 +74,10 @@ const TOOLS: Record<string, [string, string, string]> = {
   read_web_page: ["Reading", "Read", "a web page"],
   home_devices: ["Checking", "Checked", "the home"],
   home_control: ["Controlling", "Controlled", "the home"],
+  schedule_task: ["Scheduling", "Scheduled", "a task"],
+  list_scheduled_tasks: ["Looking through", "Looked through", "the scheduled tasks"],
+  change_scheduled_task: ["Changing", "Changed", "a scheduled task"],
+  delete_scheduled_task: ["Deleting", "Deleted", "a scheduled task"],
   list_files: ["Looking through", "Looked through", "the files"],
 };
 

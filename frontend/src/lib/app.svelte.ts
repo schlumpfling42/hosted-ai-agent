@@ -6,6 +6,7 @@ import {
   type ChatSummary,
   type Config,
   type QuickEntry,
+  type Schedule,
   type StoredFile,
 } from "./api.ts";
 import { at } from "./at.ts";
@@ -76,6 +77,7 @@ class App {
   chats = $state<ChatSummary[]>([]);
   /** Quick prompts, the newest first. */
   history = $state.raw<QuickEntry[]>([]);
+  schedules = $state.raw<Schedule[]>([]);
   /** Chats whose answer finished while another page was open. */
   unread = new SvelteSet<string>();
   toast = $state("");
@@ -129,6 +131,10 @@ class App {
 
   loadHistory = async () => {
     this.history = await api<QuickEntry[]>("/api/quick");
+  };
+
+  loadSchedules = async () => {
+    this.schedules = await api<Schedule[]>("/api/schedules");
   };
 
   /** Puts what other apps shared into the message box of a new chat. Returns whether there was anything. */

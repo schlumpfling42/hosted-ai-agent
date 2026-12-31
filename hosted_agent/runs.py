@@ -40,6 +40,8 @@ from .quick import (
     Question,
     is_question,
 )
+from .schedules import PLUGIN as SCHEDULES
+from .schedules import first_line
 
 logger = logging.getLogger(__name__)
 MAX_RESULT = 100_000
@@ -57,9 +59,19 @@ class Approval:
 
 
 class Run:
-    def __init__(self, user_id: str, conversation_id: str, quick: bool = False) -> None:
+    def __init__(
+        self,
+        user_id: str,
+        conversation_id: str,
+        quick: bool = False,
+        time_zone: str = "",
+        schedule_id: str | None = None,
+    ) -> None:
         self.id = new_id()
         self.quick = quick
+        self.time_zone = time_zone
+        self.schedule_id = schedule_id
+        """Set for a run of a scheduled task. Nobody watches it, and it has no questions of its own."""
         self.user_id = user_id
         self.conversation_id = conversation_id
         self.events: list[dict[str, Any]] = []
@@ -145,6 +157,7 @@ class CallContext(ConversationFiles):
     ) -> None:
         super().__init__(service.files, run.user_id, run.conversation_id)
         self.history = history
+        self.time_zone = run.time_zone
         self.limit = asyncio.timeout(service.settings.tool_timeout_seconds)
         self._service, self._run, self._tool, self._call = service, run, tool, call
 
@@ -187,11 +200,11 @@ class RunService:
             self.providers[model.id] = create_provider(model)
         return self.providers[model.id]
 
-    def reserve(self, user_id: str, conversation_id: str, quick: bool = False) -> Run | None:
+    def reserve(self, user_id: str, conversation_id: str, **options: Any) -> Run | None:
         """Claim the conversation. Returns None if a run is already using it."""
         if conversation_id in self.active:
             return None
-        run = Run(user_id, conversation_id, quick)
+        run = Run(user_id, conversation_id, **options)
         self.active[conversation_id] = self.runs[run.id] = run
         return run
 
@@ -287,20 +300,24 @@ class RunService:
         except Exception:
             logger.exception("Could not save the partial answer of run %s", run.id)
         note = error or run.last_text or ("Stopped." if status == "stopped" else "")
+        noted = run.quick or run.schedule_id is not None
+        if run.schedule_id:
+            note = first_line(note)
         try:
-            if run.quick:
+            if noted:
                 await self._conclude(run, status, note[:MAX_NOTE])
         except Exception:
             logger.exception("Could not save the outcome of run %s", run.id)
         finally:
             run.finished = True
-            run.emit("done", status=status, error=error, **({"note": note} if run.quick else {}))
+            run.emit("done", status=status, error=error, **({"note": note} if noted else {}))
             self.release(run)
 
     async def _conclude(self, run: Run, status: str, note: str) -> None:
         async with self.db.session.begin() as session:
             if conversation := await session.get(Conversation, run.conversation_id):
                 conversation.outcome, conversation.note = status, note
+                conversation.unread = run.schedule_id is not None
 
     async def _loop(self, run: Run, model: ModelConfig, system: str, partial: list[str]) -> None:
         provider = self.provider(model)
@@ -315,7 +332,14 @@ class RunService:
         async with self.connectors.open(run.user_id) as opened:
             for notice in opened.notices:
                 run.emit("connector", **asdict(notice))
-            own = {n: t for n, t in self.tools.items() if t.plugin not in opened.plugins_off}
+            off = opened.plugins_off
+            if run.schedule_id:
+                off = off | {SCHEDULES}  # A scheduled task can't start others or change itself.
+                if opened.notices:
+                    # Nobody sees the notices, so the agent has to pass them on.
+                    left_out = " ".join(f"{n.label} is not available: {n.message}" for n in opened.notices)
+                    history[-1].blocks = [*history[-1].blocks, {"type": "context", "text": f"[{left_out}]"}]
+            own = {n: t for n, t in self.tools.items() if t.plugin not in off}
             tools = {**own, **opened.tools}
             specs = [ToolSpec(t.name, t.description, t.schema) for _, t in sorted(tools.items())]
             if run.quick:

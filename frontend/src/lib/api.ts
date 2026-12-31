@@ -28,17 +28,40 @@ export type ChatSummary = {
   waiting: boolean;
   quick: boolean;
 };
-/** A quick prompt in the history. */
+/** A quick prompt in the history, or a result of a scheduled task. */
 export type QuickEntry = ChatSummary & {
   outcome: "running" | "done" | "stopped" | "error";
   /** What came of it. */
   note: string;
+  /** The result of a scheduled task that nobody has opened yet. */
+  unread: boolean;
   created_at: string;
 };
-export type Conversation = ChatSummary & {
-  messages: { id: string; role: "user" | "assistant" | "tool"; blocks: Block[] }[];
-  run_id: string | null;
+
+export const DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"] as const;
+export type Day = (typeof DAYS)[number];
+/** Every day at `times`, unless one of the others is set. */
+export type Timing = { times: string[]; days: Day[]; day_of_month: number | null; date: string | null };
+export type Schedule = {
+  id: string;
+  title: string;
+  prompt: string;
+  timing: Timing;
+  time_zone: string;
+  paused: boolean;
+  /** When the pause ends by itself. */
+  paused_until: string | null;
+  /** Empty if it is over, or paused without an end. */
+  next_run_at: string | null;
+  /** The newest first. */
+  results: QuickEntry[];
 };
+
+export type Conversation = ChatSummary &
+  Partial<Pick<QuickEntry, "outcome" | "note" | "unread" | "created_at">> & {
+    messages: { id: string; role: "user" | "assistant" | "tool"; blocks: Block[] }[];
+    run_id: string | null;
+  };
 
 /**
  * A tool call that has to be allowed first. `connector` and `tool` are set for a connector's tool, and `always` if it can

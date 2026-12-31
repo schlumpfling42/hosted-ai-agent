@@ -3,13 +3,17 @@
 import uuid
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Annotated, Any
 
 from alembic import command
 from alembic.config import Config
+from pydantic import AfterValidator
 from sqlalchemy import JSON, DateTime, ForeignKey, String, Text, TypeDecorator, UniqueConstraint, event, false
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+
+PlainText = Annotated[str, AfterValidator(lambda text: text.replace("\0", ""))]
+"""What people and models write. PostgreSQL can't store the character that this takes out."""
 
 
 def new_id() -> str:
@@ -55,6 +59,26 @@ class LoginSession(Base):
     expires_at: Mapped[datetime]
 
 
+class Schedule(Base):
+    """A task that the agent does by itself at set times. See schedules.py."""
+
+    __tablename__ = "schedules"
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    title: Mapped[str] = mapped_column(String(200))
+    prompt: Mapped[str] = mapped_column(Text)
+    model_id: Mapped[str] = mapped_column(String(100))
+    timing: Mapped[dict[str, Any]]
+    """When it runs, in the time zone. See Timing in schedules.py."""
+    time_zone: Mapped[str] = mapped_column(String(64))
+    paused: Mapped[bool] = mapped_column(default=False)
+    paused_until: Mapped[datetime | None]
+    """With `paused`: when it goes on by itself. None means that it waits for the person."""
+    next_run_at: Mapped[datetime | None] = mapped_column(index=True)
+    """None if it is over, or paused without an end."""
+    created_at: Mapped[datetime] = mapped_column(default=now)
+
+
 class Conversation(Base):
     __tablename__ = "conversations"
     id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
@@ -64,11 +88,17 @@ class Conversation(Base):
     system_prompt: Mapped[str] = mapped_column(Text)
     """Fixed when the chat starts, so that later config changes don't invalidate its history."""
     quick: Mapped[bool] = mapped_column(default=False, server_default=false())
-    """A quick prompt, which has one run and is then listed in the history. See quick.py."""
+    """A quick prompt or one run of a scheduled task. It has one run, and is listed with what came of it."""
+    schedule_id: Mapped[str | None] = mapped_column(
+        ForeignKey("schedules.id", ondelete="CASCADE"), index=True
+    )
+    """The scheduled task that this is a run of."""
+    unread: Mapped[bool] = mapped_column(default=False, server_default=false())
+    """Only for a scheduled task: it has ended, and the person hasn't opened the result."""
     outcome: Mapped[str | None] = mapped_column(String(16))
-    """Only for a quick prompt: running, done, stopped or error."""
+    """Only if `quick`: running, done, stopped or error."""
     note: Mapped[str] = mapped_column(Text, default="", server_default="")
-    """Only for a quick prompt: what came of it."""
+    """Only if `quick`: what came of it."""
     created_at: Mapped[datetime] = mapped_column(default=now)
     updated_at: Mapped[datetime] = mapped_column(default=now)
 

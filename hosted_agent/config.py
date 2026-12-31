@@ -163,6 +163,8 @@ class Settings(BaseSettings):
     speech_language: str = ""
     """Such as "en". Empty means that the model works it out from each recording."""
 
+    schedule_catch_up_minutes: int = 60
+    """A scheduled task that was missed while the service was off still runs if it is at most this late."""
     session_days: int = 30
     max_upload_mb: int = 50
     max_storage_mb_per_user: int = 2000

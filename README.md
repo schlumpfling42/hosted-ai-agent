@@ -7,6 +7,8 @@ sign in with Google, chat with an agent, and give it files, plugins and connecto
   revoked.
 - **Quick prompts:** one request, such as "Turn off Matt's light". The agent may ask a short question
   or two, does it, and leaves a note in the history.
+- **Scheduled tasks:** "Check my mail every morning at 6 and tell me what is important". The agent does it by itself,
+  and keeps the result for you.
 - **Chats:** stored in a database. An answer keeps going if you close the tab, and is there when you return.
 - **Files:** uploads and generated files, with text extraction for PDF, Word, Excel, PowerPoint and text formats.
 - **Plugins:** a Python file in `plugins/`, or an installed package. Document generation (Word, PDF, Excel,
@@ -85,6 +87,20 @@ goes on. If the agent was waiting for an answer, closing the panel cancels the r
 work, or with files, start with "New chat".
 
 How well it guesses depends on the model. Good names in Home Assistant, or under `devices` in `config.yaml`, save questions.
+
+### Scheduled tasks
+
+Say what should happen and when, in a quick prompt or a chat: every day, on some days of the week, once a month, or once.
+In the same way, ask the agent to change, pause or delete a task. The "Scheduled" page does all that too, and has the
+results. A pause ends on a date, or when you resume the task. Deleting a task deletes its results.
+
+- **Times** are in the time zone that your browser had when you set up the task. You can change it under "Edit".
+- **Questions:** nobody is there to say yes, so a task that needs [your permission](#what-the-agent-asks-first) waits for
+  up to 12 hours, or until its next run. The start page shows that. Without a yes, that step isn't done.
+  Tools under "Always allow" need no question here either.
+- **If the service was off** at the time, the task runs when it is back, if that is within an hour. Otherwise the
+  results say that it was missed. `SCHEDULE_CATCH_UP_MINUTES` in `.env` changes the hour.
+- A task starts fresh each time. It doesn't see the chat that it comes from, or its own earlier results.
 
 ### Home Assistant
 
@@ -206,6 +222,8 @@ Tokens are encrypted with `SECRET_KEY`. If you change it, everyone has to sign i
 - **Your home:** the agent asks before it unlocks, disarms, or opens a garage door, a gate or a valve, and before
   anything under `ask` in the settings. After it has used the web or a connector in a chat, it asks before every action
   in your home.
+- **Scheduled tasks:** the agent asks before it deletes one. After it has used the web or a connector in a chat, it also
+  asks before it sets one up or changes one.
 - **Plugins:** `@tool(..., ask=True)` makes the agent ask before each call, and `context.ask()` in the middle of one.
 
 A question waits up to 12 hours, also with the page closed. In a quick prompt it waits ten minutes. Restarting the service ends the answer that it belongs to.
@@ -220,6 +238,7 @@ What the agent searches for goes to public search engines without a question.
 | `api.py` | HTTP API for the web UI |
 | `runs.py` | The agent loop, streaming, stopping |
 | `quick.py` | What the agent is told in a quick prompt, and its limits |
+| `schedules.py` | Scheduled tasks: when they run, running them, and the agent's tools for them |
 | `providers/` | One file for each kind of model API |
 | `connectors.py`, `network.py` | MCP servers, their OAuth, and the private-address check |
 | `accounts.py` | Sign-ins to the services that plugins work with |
