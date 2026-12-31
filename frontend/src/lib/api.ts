@@ -40,8 +40,17 @@ export type Conversation = ChatSummary & {
   run_id: string | null;
 };
 
-/** A tool call that has to be allowed first. `connector` and `tool` are set for a connector's tool. */
-export type Approval = { approval_id: string; note: string; connector?: string; tool?: string };
+/**
+ * A tool call that has to be allowed first. `connector` and `tool` are set for a connector's tool, and `always` if it can
+ * be allowed for good.
+ */
+export type Approval = {
+  approval_id: string;
+  note: string;
+  connector?: string;
+  tool?: string;
+  always?: boolean;
+};
 /** What the agent asks in a quick prompt. `written` means that its text is already in the answer. */
 export type Question = { question_id: string; text: string; options: string[]; written: boolean };
 export type Decision = "once" | "always" | "deny";

@@ -11,8 +11,9 @@ import json
 import logging
 import mimetypes
 import re
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from typing import Any
 from urllib.parse import urlsplit
@@ -29,16 +30,24 @@ from mcp.client.oauth import (
     ServerSettings,
 )
 from mcp.client.streamable_http import streamable_http_client
+from mcp.types import (
+    ElicitationCapability,
+    ElicitRequestFormParams,
+    ElicitResult,
+    FormElicitationCapability,
+)
 from sqlalchemy import delete, select
 
 from .accounts import PluginAccounts
 from .config import McpServerConfig, Settings
 from .db import AllowedTool, ConnectorPreference, Database, UserConnector
 from .network import PublicOnlyTransport
-from .plugins.base import ConnectorTool, Tool, ToolContext, ToolError, ToolResult
+from .plugins.base import ConnectorTool, NotAllowed, SignInRequired, Tool, ToolContext, ToolError, ToolResult
 
 logger = logging.getLogger(__name__)
 CONNECT_SECONDS = 30
+PREVIEW_SECONDS = 20
+MAX_PREVIEW = 300
 
 
 @dataclass
@@ -115,6 +124,7 @@ class ConnectorService:
             if oauth
             else None,
             scopes=oauth.scopes if oauth else None,
+            authorization_params=oauth.parameters if oauth else {},
             allow_insecure_http=config.url.startswith("http://"),
         )
 
@@ -229,7 +239,10 @@ class ConnectorService:
         result = await self.apps[kind].finish_authorization(
             callback_url, user_id=user_id, session_id=session_id
         )
-        return result.account or ""
+        connector_id = result.account or ""
+        if connector_id:  # Whoever signs in wants to use it, also if it is off by default.
+            await self.set_enabled(user_id, connector_id, True)
+        return connector_id
 
     async def sign_out(self, user_id: str, connector: Connector) -> None:
         if connector.plugin:
@@ -244,7 +257,7 @@ class ConnectorService:
         """Connect to the user's enabled servers for one run. One that fails becomes a notice."""
         connectors = await self.list_for(user_id)
         connections = [
-            _Connection(c, lambda c=c: self._client(user_id, c))
+            _Connection(c, lambda c=c: self._client(user_id, c), lambda c=c: self._signed_out(user_id, c))
             for c in connectors
             if c.enabled and not c.plugin
         ]
@@ -259,6 +272,11 @@ class ConnectorService:
         finally:
             await asyncio.gather(*(c.close() for c in connections))
 
+    async def _signed_out(self, user_id: str, connector: Connector) -> bool:
+        """Some servers, such as Google's, list their tools to anyone, and want a sign-in only for calls."""
+        needed = connector.config is not None and connector.config.oauth is not None
+        return needed and await self.status(user_id, connector) == "none"
+
     @asynccontextmanager
     async def _client(self, user_id: str, connector: Connector) -> AsyncIterator[Client]:
         config = connector.config
@@ -266,7 +284,7 @@ class ConnectorService:
             parameters = StdioServerParameters(
                 command=config.command, args=config.args, env=config.env or None
             )
-            async with Client(parameters) as client:
+            async with Client(parameters, **ELICITATION) as client:
                 yield client
             return
         options: dict[str, Any] = {"timeout": httpx2.Timeout(30, read=300)}
@@ -280,7 +298,7 @@ class ConnectorService:
             transport = streamable_http_client(
                 connector.url, http_client=http, keep_open_on_network_error=True
             )
-            async with Client(transport) as client:
+            async with Client(transport, **ELICITATION) as client:
                 yield client
 
 
@@ -288,12 +306,60 @@ def _public_client() -> httpx2.AsyncClient:
     return httpx2.AsyncClient(transport=PublicOnlyTransport())
 
 
+@dataclass
+class _Call:
+    """A tool call in progress, for when the server has a question about it."""
+
+    context: ToolContext
+    refused: bool = False
+
+
+_current_call: ContextVar[_Call | None] = ContextVar("current_call", default=None)
+
+
+async def answer_server(_context: Any, params: Any) -> ElicitResult:
+    """A server asks whether it may go on, as Google does before it sends mail. Only the user can say yes.
+
+    Of the answers that the server offers, this uses only the one for a single call."""
+    call = _current_call.get()
+    field = _approval_field(params)
+    if call is None or field is None:
+        return ElicitResult(action="decline")
+    try:
+        await call.context.ask(params.message.replace("**", ""))
+    except NotAllowed:
+        call.refused = True
+        return ElicitResult(action="decline")
+    return ElicitResult(action="accept", content={field: "ALLOW_ONCE"})
+
+
+def _approval_field(params: Any) -> str | None:
+    """The one field of the form, if it is a yes or no question."""
+    if not isinstance(params, ElicitRequestFormParams):
+        return None
+    fields = params.requested_schema.get("properties") or {}
+    if len(fields) != 1:
+        return None
+    [(name, field)] = fields.items()
+    return name if "ALLOW_ONCE" in (field.get("enum") or []) else None
+
+
+ELICITATION: dict[str, Any] = {
+    "elicitation_callback": answer_server,
+    "elicitation_capabilities": ElicitationCapability(form=FormElicitationCapability()),
+}
+
+
 class _Connection:
     """Holds one MCP client open in its own task, because a client must close in the task that opened it."""
 
-    def __init__(self, connector: Connector, connect: Callable[[], Any]) -> None:
+    def __init__(
+        self, connector: Connector, connect: Callable[[], Any], signed_out: Callable[[], Awaitable[bool]]
+    ) -> None:
         self.connector = connector
+        self.config = connector.config or McpServerConfig(url=connector.url)
         self.connect = connect
+        self.signed_out = signed_out
         self.tools: dict[str, Tool] = {}
         self.notice: Notice | None = None
         self._ready = asyncio.Event()
@@ -319,23 +385,18 @@ class _Connection:
 
     async def _hold(self) -> None:
         try:
+            if await self.signed_out():
+                self._fail("sign_in", "Sign in to use it.")
+                return
             async with self.connect() as client:
-                cursor = None
+                items, cursor = {}, None
                 while True:
                     page = await client.list_tools(cursor=cursor)
-                    for item in page.tools:
-                        name = tool_name(self.connector.id, self.connector.label, item.name)
-                        self.tools[name] = Tool(
-                            name=name,
-                            description=f"[{self.connector.label}] {item.description or item.name}",
-                            schema=item.input_schema,
-                            run=self._runner(client, item.name),
-                            ask=True,
-                            origin=ConnectorTool(self.connector.id, self.connector.label, item.name),
-                        )
+                    items |= {item.name: item for item in page.tools}
                     cursor = page.next_cursor
                     if not cursor:
                         break
+                self._offer(client, items)
                 self._ready.set()
                 await self._stop.wait()
         except (Exception, BaseExceptionGroup) as exc:
@@ -352,22 +413,103 @@ class _Connection:
         finally:
             self._ready.set()
 
+    def _offer(self, client: Client, items: dict[str, Any]) -> None:
+        config = self.config
+        if config.picks_tools:
+            wanted = [*config.free_tools, *config.ask_tools, *(p.tool for p in config.preview.values())]
+            if missing := set(wanted) - set(items):
+                logger.warning(
+                    "Connector %s doesn't have these tools: %s", self.connector.id, sorted(missing)
+                )
+        for item in items.values():
+            free, every_time = item.name in config.free_tools, item.name in config.ask_tools
+            if config.picks_tools and not free and not every_time:
+                continue
+            name = tool_name(self.connector.id, self.connector.label, item.name)
+            self.tools[name] = Tool(
+                name=name,
+                description=f"[{self.connector.label}] {item.description or item.name}",
+                schema=hide_arguments(item.input_schema, config.hide_arguments),
+                run=self._runner(client, item.name),
+                ask=not free,
+                origin=ConnectorTool(self.connector.id, self.connector.label, item.name, every_time),
+                preview=self._previewer(client, item.name, items),
+            )
+
+    def _previewer(self, client: Client, name: str, items: dict[str, Any]) -> Any:
+        preview = self.config.preview.get(name)
+        if preview is None:
+            return None
+
+        async def look_up(arguments: dict[str, Any]) -> str:
+            try:
+                known = items[preview.tool].input_schema.get("properties", {})
+                async with asyncio.timeout(PREVIEW_SECONDS):
+                    result = await client.call_tool(
+                        preview.tool, {k: v for k, v in arguments.items() if k in known}
+                    )
+                if result.is_error:
+                    raise ValueError("the server refused")
+                found = result.structured_content or json.loads(result.content[0].text)
+                parts = [text for key in preview.show if (text := _brief(found.get(key)))]
+                if not parts:
+                    raise ValueError("the result has none of the parts to show")
+                return f"This is about “{', '.join(parts)}”."
+            except Exception as exc:
+                logger.warning("Connector %s: no preview for %s: %r", self.connector.id, name, exc)
+                return "What this is about could not be looked up. Allow it only if you are sure."
+
+        return look_up
+
     def _fail(self, kind: str, message: str) -> None:
         self.notice = Notice(self.connector.id, self.connector.label, kind, message)
 
     def _runner(self, client: Client, name: str) -> Any:
         async def run(context: ToolContext, arguments: dict[str, Any]) -> ToolResult:
+            current = _Call(context)
+            token = _current_call.set(current)
             try:
                 result = await client.call_tool(name, arguments)
-            except AuthorizationRequiredError:
-                raise ToolError(
-                    f"{self.connector.label} needs the user to sign in again, under Connectors."
-                ) from None
             except Exception as exc:
+                if current.refused:
+                    raise NotAllowed from None
+                if find_error(exc, AuthorizationRequiredError):
+                    raise SignInRequired from None
                 raise ToolError(f"{self.connector.label} failed: {exc}") from exc
+            finally:
+                _current_call.reset(token)
+            if current.refused:
+                raise NotAllowed
             return await convert_result(context, result)
 
         return run
+
+
+def hide_arguments(schema: dict[str, Any], hidden: list[str]) -> dict[str, Any]:
+    """Take arguments out of a tool's schema, with the definitions that only they use."""
+    if not hidden:
+        return schema
+    properties = {k: v for k, v in schema.get("properties", {}).items() if k not in hidden}
+    slim = {**schema, "properties": properties, "additionalProperties": False}
+    if "required" in schema:
+        slim["required"] = [name for name in schema["required"] if name not in hidden]
+    definitions = slim.pop("$defs", {})
+    used: dict[str, Any] = {}
+    waiting: list[Any] = [slim]
+    while waiting:
+        for name in re.findall(r'"#/\$defs/([^"/]+)"', json.dumps(waiting.pop())):
+            if name in definitions and name not in used:
+                used[name] = definitions[name]
+                waiting.append(definitions[name])
+    return {**slim, "$defs": used} if used else slim
+
+
+def _brief(value: Any) -> str:
+    """A part of a tool's result on one line."""
+    if isinstance(value, dict):
+        value = [v for v in value.values() if v]
+    text = ", ".join(map(_brief, value)) if isinstance(value, list) else "" if value is None else str(value)
+    return " ".join(text.split())[:MAX_PREVIEW]
 
 
 def tool_name(connector_id: str, label: str, name: str) -> str:

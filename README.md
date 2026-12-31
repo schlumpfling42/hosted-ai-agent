@@ -14,6 +14,7 @@ sign in with Google, chat with an agent, and give it files, plugins and connecto
 - **Web search:** through your own [SearXNG](https://docs.searxng.org), which comes with the Docker setup. The agent can
   read the pages that it finds.
 - **Home Assistant:** find and control the devices in your home, with each person's own account.
+- **Gmail and Google Calendar:** find mail and events, and send or change them after you say yes.
 - **Voice:** say what you want instead of typing it. Your own server turns the speech into text.
 - **Connectors:** MCP servers, with an OAuth sign-in for each person. The operator can share some, and people can add
   their own.
@@ -104,6 +105,28 @@ In the [Google Cloud console](https://console.cloud.google.com/apis/credentials)
 type "Web application" with the redirect URI `<BASE_URL>/auth/callback`. Put its ID and secret in `.env`, and list who
 may sign in under `ALLOWED_EMAILS` or `ALLOWED_DOMAINS`. While both are empty, nobody can.
 
+### Gmail and Google Calendar
+
+The agent uses [Google's own MCP servers](https://developers.google.com/workspace/guides/configure-mcp-servers), which
+[Google requires](https://workspace.google.com/terms/ai-tools/) for AI agents. It reads mail and events without asking.
+It asks before every draft, mail and change to an event, and there is no "Always allow" for these. Google may ask once
+more, for example before mail goes out, and that question appears in the chat too.
+
+1. In the [Google Cloud console](https://console.cloud.google.com/auth/clients), create a second OAuth client of the type
+   "Web application", with "Use this client for an AI-powered agent" switched on. The one for signing in to this service
+   can't be used. Its redirect URI is
+   `<BASE_URL>/api/connectors/oauth/shared/89a8000a68d759c68bfaeab5056d6734/callback`, for both connectors.
+2. In the same project, enable the Gmail API, the Gmail MCP API, the Google Calendar API and the Calendar MCP API.
+3. Put the client's ID and secret in `.env` as `GOOGLE_AGENT_CLIENT_ID` and `GOOGLE_AGENT_CLIENT_SECRET`.
+4. Copy the `gmail` and `google-calendar` sections from [`config.example.yaml`](config.example.yaml) to `mcp_servers` in
+   `config.yaml`, and restart.
+5. Everyone who wants to use them presses "Sign in" on the Connectors page.
+
+Who can sign in depends on the project's [audience](https://support.google.com/cloud/answer/15549945) at Google.
+"Personal" is the easiest, but only for the Google account that owns the project. "External" is for several people.
+Publish the app then, because in "Testing" every sign-in ends after seven days. Google shows a warning about an
+unverified app, and lets in 100 people at most.
+
 ### Docker
 
 ```
@@ -167,12 +190,16 @@ fixed token, or a local process. Anyone who is signed in can add more by URL, wi
   `ALLOW_PRIVATE_USER_CONNECTORS=true` to lift this if you trust everyone who can sign in.
 - They can't start processes or use the server's environment variables.
 
+For a shared connector, `free_tools` and `ask_tools` pick the tools that the agent gets, and which of them need a yes for
+every call.
+
 Tokens are encrypted with `SECRET_KEY`. If you change it, everyone has to sign in to their connectors again.
 
 ## What the agent asks first
 
 - **Connector tools:** the agent asks in the chat before each call, and shows what it is about to send. "Always
   allow" stops the question for that tool, and "Ask again" on the Connectors page brings it back.
+  In `config.yaml`, tools under `free_tools` never ask, and tools under `ask_tools` ask every time.
 - **Web pages:** a page can try to talk the agent into putting private data into an address. So the agent asks before it
   opens an address that it wrote itself, in any chat with files, or data from connectors and most plugins. It doesn't ask for addresses that you
   or a search result gave it.

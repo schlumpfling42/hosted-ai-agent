@@ -61,6 +61,45 @@ mcp_servers: {}
   #   headers:
   #     Authorization: Bearer ${INTERNAL_MCP_TOKEN}
   #
+  # Gmail and Google Calendar, through Google's own servers. The README says how to get the client ID and secret.
+  # gmail:
+  #   label: Gmail
+  #   url: https://gmailmcp.googleapis.com/mcp/v1
+  #   enabled_by_default: false      # each person switches it on by signing in
+  #   oauth:
+  #     issuer: https://accounts.google.com
+  #     client_id: ${GOOGLE_AGENT_CLIENT_ID}
+  #     client_secret: ${GOOGLE_AGENT_CLIENT_SECRET}
+  #     scopes:
+  #       - https://www.googleapis.com/auth/gmail.readonly
+  #       - https://www.googleapis.com/auth/gmail.compose    # drafts and sending
+  #     parameters: {access_type: offline, prompt: consent}  # or everyone has to sign in again each hour
+  #   free_tools: [search_threads, get_thread]     # used without a question
+  #   ask_tools: [create_draft, send_message]      # ask each time, without "Always allow". All others are left out.
+  #   hide_arguments: [attachments, htmlBody, draftId, includeSignature, includeTrash]
+  # google-calendar:
+  #   label: Google Calendar
+  #   url: https://calendarmcp.googleapis.com/mcp/v1
+  #   enabled_by_default: false
+  #   oauth:
+  #     issuer: https://accounts.google.com
+  #     client_id: ${GOOGLE_AGENT_CLIENT_ID}
+  #     client_secret: ${GOOGLE_AGENT_CLIENT_SECRET}
+  #     scopes:
+  #       - https://www.googleapis.com/auth/calendar.calendarlist.readonly
+  #       - https://www.googleapis.com/auth/calendar.events
+  #     parameters: {access_type: offline, prompt: consent}
+  #   free_tools: [list_calendars, list_events]
+  #   ask_tools: [create_event, update_event, delete_event, respond_to_event]
+  #   preview:                       # these get only an id, so look up which event it is for the question
+  #     update_event: {tool: get_event, show: [summary, start]}
+  #     delete_event: {tool: get_event, show: [summary, start]}
+  #     respond_to_event: {tool: get_event, show: [summary, start]}
+  #   hide_arguments:                # a shorter list makes it easier for small models
+  #     [attachments, addedAttachments, removedAttachmentFileUrls, attendeeEmails, addedAttendeeEmails, eventType,
+  #      eventTypeFilter, workingLocationProperties, colorId, guestPermissions, googleMeetUrl, overrideReminders,
+  #      useDefaultReminders, visibility, availability]
+  #
   # A server started as a local process:
   # local-tool:
   #   command: uvx
