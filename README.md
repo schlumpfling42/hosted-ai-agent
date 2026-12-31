@@ -73,10 +73,15 @@ microphone only on `https` addresses and on localhost.
 
 ### Quick prompts
 
-The start page offers a quick prompt or a chat. If the agent isn't sure in a quick prompt what you mean, it checks its guess, with answers to tap. You can
-also type or speak the answer. It asks three questions at most, and gives up when one goes unanswered for ten minutes.
-Then the prompt is over, and "History" lists what you asked and what came of it. "Continue as a chat" turns an entry into
-a normal chat. For longer work, or with files, start with "New chat".
+The start page offers a quick prompt or a chat. A quick prompt opens in a small panel. If the agent isn't sure what you
+mean, it checks its guess, with answers to tap. You can also type or speak the answer. It asks three questions at most,
+and gives up when one goes unanswered for ten minutes.
+
+Close the panel at any time: with the cross, by pressing next to it, or with Escape or the back button. Work in progress
+goes on. If the agent was waiting for an answer, closing the panel cancels the request.
+
+"History" lists what you asked and what came of it. "Continue as a chat" turns an entry into a normal chat. For longer
+work, or with files, start with "New chat".
 
 How well it guesses depends on the model. Good names in Home Assistant, or under `devices` in `config.yaml`, save questions.
 
