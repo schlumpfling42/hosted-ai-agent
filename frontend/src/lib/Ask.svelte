@@ -34,7 +34,7 @@
   </dl>
   <div class="actions">
     <button class="primary" disabled={sending} onclick={() => choose("once")}>Allow once</button>
-    {#if approval.connector}
+    {#if approval.always}
       <button disabled={sending} onclick={() => choose("always")}>Always allow</button>
     {/if}
     <button class="ghost" disabled={sending} onclick={() => choose("deny")}>Don't allow</button>

@@ -6,7 +6,7 @@ import json
 import logging
 import time
 from collections.abc import AsyncIterator
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from typing import Any, Literal
 
 import jsonschema
@@ -80,7 +80,11 @@ class Run:
         """Wait until the user allows or refuses a tool call."""
         id = new_id()
         approval = self.approvals[id] = Approval(asyncio.get_running_loop().create_future(), origin)
-        source = {"connector": origin.connector, "tool": origin.name} if origin else {}
+        source = (
+            {"connector": origin.connector, "tool": origin.name, "always": not origin.every_time}
+            if origin
+            else {}
+        )
         self.emit("approval", id=call["id"], approval_id=id, note=note, **source)
         try:
             async with asyncio.timeout(ANSWER_SECONDS if self.quick else APPROVAL_SECONDS):
@@ -152,7 +156,8 @@ class CallContext(ConversationFiles):
 
     async def ask(self, note: str) -> None:
         self.limit.reschedule(None)  # The time limit is for the tool, not for the user.
-        allowed = await self._run.ask(self._call, note, None)
+        origin = self._tool.origin and replace(self._tool.origin, every_time=True)
+        allowed = await self._run.ask(self._call, note, origin)
         seconds = self._service.settings.tool_timeout_seconds
         self.limit.reschedule(asyncio.get_running_loop().time() + seconds)
         if not allowed:
@@ -209,7 +214,7 @@ class RunService:
         if approval is None:
             return False
         answered = [approval]
-        if decision == "always" and approval.origin:
+        if decision == "always" and approval.origin and not approval.origin.every_time:
             await self.connectors.allow(run.user_id, approval.origin)
             answered += [a for a in run.approvals.values() if a.origin == approval.origin]
         for item in answered:
@@ -428,10 +433,12 @@ class RunService:
             note = ""
         if note is None:
             return True
-        if origin := tool.origin:
+        if (origin := tool.origin) and not origin.every_time:
             allowed = await self.connectors.allowed_tools(run.user_id)
             if origin.name in allowed.get(origin.connector_id, []):
                 return True
+        if tool.preview:
+            note = await tool.preview(call["input"])
         return await run.ask(call, note, tool.origin)
 
     async def _run_tool(
@@ -446,7 +453,10 @@ class RunService:
         except TimeoutError:
             return ToolResult("The tool took too long and was stopped.", is_error=True), False
         except ToolError as exc:
-            if isinstance(exc, SignInRequired) and (
+            if isinstance(exc, SignInRequired) and (origin := tool.origin):
+                notice = Notice(origin.connector_id, origin.connector, "sign_in", "Sign in to use it.")
+                run.emit("connector", **asdict(notice))
+            elif isinstance(exc, SignInRequired) and (
                 plugin := self.connectors.accounts.plugins.get(tool.plugin)
             ):
                 await self.connectors.accounts.forget(run.user_id, tool.plugin)

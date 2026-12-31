@@ -1,7 +1,9 @@
 """The HTTP API that the web page uses."""
 
 import json
+import logging
 from typing import Annotated, Any, Literal
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import FileResponse, RedirectResponse, StreamingResponse
@@ -18,6 +20,7 @@ from .providers.base import IMAGE_TYPES
 from .quick import CONTINUED, INSTRUCTIONS
 from .speech import FORMATS, SpeechError
 
+logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api")
 Me = Annotated[Identity, Depends(current)]
 INLINE_TEXT = 20_000
@@ -59,6 +62,8 @@ class ConversationChange(BaseModel):
 class NewMessage(BaseModel):
     text: Text = Field(default="", max_length=400_000)
     file_ids: list[str] = Field(default=[], max_length=20)
+    time_zone: str = Field(default="", max_length=64)
+    """Where the person is, such as Europe/Berlin. It decides what "today" and "at three" mean."""
 
 
 def _summary(request: Request, c: Conversation) -> dict[str, Any]:
@@ -72,6 +77,13 @@ def _summary(request: Request, c: Conversation) -> dict[str, Any]:
         "waiting": bool(run and run.waiting),
         "quick": c.quick,
     }
+
+
+def _local_time(time_zone: str) -> str:
+    try:
+        return f"{now().astimezone(ZoneInfo(time_zone)):%A %Y-%m-%d %H:%M}, time zone {time_zone}"
+    except (ValueError, OSError, ZoneInfoNotFoundError):
+        return f"{now():%A %Y-%m-%d %H:%M} UTC"
 
 
 def _check_model(request: Request, model_id: str) -> None:
@@ -215,7 +227,7 @@ async def send_message(conversation_id: str, body: NewMessage, request: Request,
     if body.text.strip():
         blocks.append({"type": "text", "text": body.text})
     # Part of the message rather than the system prompt, so that earlier turns never change.
-    blocks.append({"type": "context", "text": f"[Sent {now():%A %Y-%m-%d %H:%M} UTC]"})
+    blocks.append({"type": "context", "text": f"[Sent {_local_time(body.time_zone)}]"})
     if conversation.quick:
         if conversation.outcome:
             raise HTTPException(409, "This quick prompt is over. Continue it as a chat, or start a new one.")
@@ -483,6 +495,7 @@ async def connector_callback(kind: str, issuer: str, request: Request, me: Me) -
     url = f"{settings.origin}{request.url.path}?{request.url.query}"
     try:
         await request.app.state.connectors.finish_sign_in(kind, url, me.user.id, me.session_id)
-    except OAuthError:
+    except OAuthError as exc:
+        logger.warning("A connector's sign-in failed: %s", exc)
         return RedirectResponse(f"{settings.base_path}/connectors?error=connector_failed", 303)
     return RedirectResponse(f"{settings.base_path}/connectors", 303)

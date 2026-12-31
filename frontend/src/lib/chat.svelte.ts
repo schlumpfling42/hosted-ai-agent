@@ -107,7 +107,8 @@ export class Chat {
         created = (await api<ChatSummary>("/api/conversations", { method: "POST", body })).id;
       }
       const id = this.id ?? created!;
-      const body = { text, file_ids: files.map((f) => f.id) };
+      const time_zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+      const body = { text, file_ids: files.map((f) => f.id), time_zone };
       const { run_id } = await api<{ run_id: string }>(`/api/conversations/${id}/messages`, {
         method: "POST",
         body,

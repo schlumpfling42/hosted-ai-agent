@@ -87,6 +87,8 @@ class ConnectorTool:
     connector_id: str
     connector: str
     name: str
+    every_time: bool = False
+    """The user has to allow each call, and can't allow the tool for good."""
 
 
 @dataclass
@@ -100,6 +102,8 @@ class Tool:
     origin: ConnectorTool | None = None
     plugin: str = ""
     """The plugin that it comes from. The loader fills it in."""
+    preview: Callable[[dict[str, Any]], Awaitable[str]] | None = None
+    """Says what the arguments stand for, when the user is asked."""
 
 
 def tool(

@@ -56,6 +56,15 @@ class OAuthClientConfig(StrictModel):
     client_id: str
     client_secret: str | None = None
     scopes: list[str] | None = None
+    parameters: dict[str, str] = {}
+    """What to add to the sign-in address. Google needs `access_type: offline` for a sign-in that lasts."""
+
+
+class PreviewConfig(StrictModel):
+    tool: str
+    """A tool that takes some of the same arguments, and only reads."""
+    show: list[str] = Field(min_length=1)
+    """The parts of its result that people should see."""
 
 
 class McpServerConfig(StrictModel):
@@ -68,10 +77,27 @@ class McpServerConfig(StrictModel):
     env: dict[str, str] = {}
     enabled_by_default: bool = True
 
+    free_tools: list[str] = []
+    """The agent may use these without a question. With this or `ask_tools`, all other tools are left out."""
+    ask_tools: list[str] = []
+    """The user has to allow every single call of these. They can't be allowed for good."""
+    preview: dict[str, PreviewConfig] = {}
+    """For tools in `ask_tools` that get only an id: how to look up what it stands for, to show it."""
+    hide_arguments: list[str] = []
+    """Optional arguments that the agent doesn't get to know, and can't use."""
+
+    @property
+    def picks_tools(self) -> bool:
+        return bool(self.free_tools or self.ask_tools)
+
     @model_validator(mode="after")
-    def _one_transport(self) -> Self:
+    def _check(self) -> Self:
         if bool(self.url) == bool(self.command):
             raise ValueError("Set either url or command")
+        if both := set(self.free_tools) & set(self.ask_tools):
+            raise ValueError(f"In both free_tools and ask_tools: {sorted(both)}")
+        if unknown := set(self.preview) - set(self.ask_tools):
+            raise ValueError(f"preview is only for ask_tools, not for {sorted(unknown)}")
         return self
 
 
