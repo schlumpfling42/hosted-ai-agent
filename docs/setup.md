@@ -27,7 +27,7 @@ The commands are for `bash`. If your login shell is another one, such as fish, r
 ## 1. What you need
 
 - **Docker with Compose.** Check with `docker compose version`. Your user should be able to run `docker` without `sudo`.
-- **A model server** with the OpenAI chat completions API, such as llama.cpp, Ollama, vLLM or Magnitude. The model has to
+- **A model server** with the OpenAI chat completions API, such as llama.cpp, Ollama or vLLM. The model has to
   support tool calls. It can run on the same machine or elsewhere.
 - **A public `https` address** with a certificate, and nginx or another reverse proxy. An address that you share with
   another app works too, with the agent under a path.
