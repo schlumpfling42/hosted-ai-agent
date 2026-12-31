@@ -24,6 +24,7 @@ choices, so that a later change doesn't undo one of them by accident. Dates are 
 | Dec 31 | Start page with tiles | [PR 7](https://github.com/schlumpfling42/hosted-ai-agent/pull/7) |
 | Dec 31 | Quick prompts in a small panel | [PR 8](https://github.com/schlumpfling42/hosted-ai-agent/pull/8) |
 | Dec 31 | Gmail and Google Calendar | [PR 9](https://github.com/schlumpfling42/hosted-ai-agent/pull/9) |
+| Dec 31 | Scheduled tasks | [PR 11](https://github.com/schlumpfling42/hosted-ai-agent/pull/11) |
 
 ## Why it is built this way
 
@@ -46,6 +47,10 @@ choices, so that a later change doesn't undo one of them by accident. Dates are 
 - **PostgreSQL in Docker, SQLite outside.** Trying it on a PC needs no database server.
 - **Closing a quick prompt that waits for an answer cancels it.** Work that needs no answer goes on. `dismissed()` in
   `quick/+page.svelte` decides this.
+- **A scheduled task waits for a yes instead of going on without one.** Nobody is there when it runs, and the rule about
+  risky steps stays the same. It gives up after 12 hours, or when the task's next run starts.
+- **A task that was missed by more than an hour is skipped.** Something meant for six in the morning, such as switching a
+  device, can be wrong in the afternoon.
 
 ## Considered and left out
 
@@ -53,5 +58,6 @@ choices, so that a later change doesn't undo one of them by accident. Dates are 
 - **Spoken answers and a wake word.** Answers are text.
 - **Attachments in mail.** The agent can't send them yet.
 - **OpenAI's GPT-6 models.** They take tools only through the newer Responses API, which the service doesn't use.
+- **Notifications on the phone** when a scheduled task has a result. It waits on the start page instead.
 
-Reminders and scheduled tasks are ideas for later. The start page has room for more tiles, and nothing else is built.
+Reminders are an idea for later. The start page has room for more tiles, and nothing is built for them yet.
