@@ -5,7 +5,7 @@ sign in with Google, chat with an agent, and give it files, plugins and connecto
 
 - **Sign-in:** Google, limited to the email addresses or domains that you allow. Login sessions can be listed and
   revoked.
-- **Quick prompts:** the start page takes one request, such as "Turn off Matt's light". The agent may ask a short question
+- **Quick prompts:** one request, such as "Turn off Matt's light". The agent may ask a short question
   or two, does it, and leaves a note in the history.
 - **Chats:** stored in a database. An answer keeps going if you close the tab, and is there when you return.
 - **Files:** uploads and generated files, with text extraction for PDF, Word, Excel, PowerPoint and text formats.
@@ -73,7 +73,7 @@ microphone only on `https` addresses and on localhost.
 
 ### Quick prompts
 
-The app opens on a quick prompt. If the agent isn't sure what you mean, it checks its guess, with answers to tap. You can
+The start page offers a quick prompt or a chat. If the agent isn't sure in a quick prompt what you mean, it checks its guess, with answers to tap. You can
 also type or speak the answer. It asks three questions at most, and gives up when one goes unanswered for ten minutes.
 Then the prompt is over, and "History" lists what you asked and what came of it. "Continue as a chat" turns an entry into
 a normal chat. For longer work, or with files, start with "New chat".
