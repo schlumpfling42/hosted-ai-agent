@@ -20,6 +20,9 @@ sign in with Google, chat with an agent, and give it files, plugins and connecto
   their own.
 - **Models:** any server that speaks the OpenAI chat completions API, such as llama.cpp, Ollama or vLLM.
 
+To set it up on a server from scratch, follow [docs/setup.md](docs/setup.md). It also covers updates, backups and
+problems. [docs/history.md](docs/history.md) tells how the service came to be, and why it is built this way.
+
 ## Run it
 
 You need Python 3.12 or later, [uv](https://docs.astral.sh/uv/), and [Node.js](https://nodejs.org) 22.17 or later to
