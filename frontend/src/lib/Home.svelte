@@ -1,12 +1,12 @@
 <!-- The start page: a tile for each thing that the agent can be used for. A new kind of work is one more tile. -->
 <script lang="ts">
   import { fly } from "svelte/transition";
-  import type { ChatSummary } from "#lib/api.ts";
-  import { app } from "#lib/app.svelte.ts";
-  import { at } from "#lib/at.ts";
-  import Bot from "#lib/Bot.svelte";
-  import Icon, { type IconName } from "#lib/Icon.svelte";
-  import { rise } from "#lib/motion.ts";
+  import type { ChatSummary } from "./api.ts";
+  import { app } from "./app.svelte.ts";
+  import { at } from "./at.ts";
+  import Bot from "./Bot.svelte";
+  import Icon, { type IconName } from "./Icon.svelte";
+  import { rise } from "./motion.ts";
 
   type Tile = {
     path: string;

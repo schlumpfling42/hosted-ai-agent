@@ -19,10 +19,12 @@
   afterNavigate(() => (open = false));
 
   const isChat = (url?: URL) => url?.pathname === at("/new") || url?.pathname.startsWith(at("/chat/"));
+  const isStart = (url?: URL) => url?.pathname === at("/") || url?.pathname === at("/quick");
   onNavigate(({ from, to }) => {
-    // Chats have their own transitions.
+    // Chats have their own transitions, and a quick prompt opens over the start page.
     if (!document.startViewTransition || prefersReducedMotion.current) return;
     if (isChat(from?.url) && isChat(to?.url)) return;
+    if (isStart(from?.url) && isStart(to?.url)) return;
     return new Promise<void>((resolve) => {
       document.startViewTransition(async () => {
         resolve();
@@ -124,7 +126,18 @@
   </dialog>
 {/if}
 
-{#if app.toast}<div class="toast" role="alert" transition:fly={rise(20)}>{app.toast}</div>{/if}
+{#if app.toast}
+  <!-- As a popover it is also above an open dialog. -->
+  <div
+    class="toast"
+    role="alert"
+    popover="manual"
+    transition:fly={rise(20)}
+    {@attach (node) => node.showPopover()}
+  >
+    {app.toast}
+  </div>
+{/if}
 
 <style>
   .sign-in {
@@ -235,6 +248,7 @@
     max-width: 36rem;
     margin: 0 auto;
     padding: 0.7rem 1.2rem;
+    border: 0;
     border-radius: 14px;
     background: var(--ink);
     color: var(--bg);
