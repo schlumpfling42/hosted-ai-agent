@@ -15,6 +15,7 @@ from .connectors import Connector
 from .db import Conversation, Message, StoredFile, now
 from .files import FileTooLarge
 from .providers.base import IMAGE_TYPES
+from .quick import CONTINUED, INSTRUCTIONS
 from .speech import FORMATS, SpeechError
 
 router = APIRouter(prefix="/api")
@@ -45,11 +46,14 @@ async def get_config(request: Request, me: Me) -> dict[str, Any]:
 
 class NewConversation(BaseModel):
     model_id: str | None = None
+    quick: bool = False
 
 
 class ConversationChange(BaseModel):
     title: Text | None = Field(default=None, min_length=1, max_length=200)
     model_id: str | None = None
+    quick: Literal[False] | None = None
+    """Turns a finished quick prompt into a normal chat."""
 
 
 class NewMessage(BaseModel):
@@ -65,7 +69,8 @@ def _summary(request: Request, c: Conversation) -> dict[str, Any]:
         "model_id": c.model_id,
         "updated_at": c.updated_at,
         "running": run is not None,
-        "waiting": bool(run and run.approvals),
+        "waiting": bool(run and run.waiting),
+        "quick": c.quick,
     }
 
 
@@ -87,11 +92,36 @@ async def list_conversations(request: Request, me: Me) -> list[dict[str, Any]]:
     async with request.app.state.db.session() as session:
         rows = await session.scalars(
             select(Conversation)
-            .where(Conversation.user_id == me.user.id)
+            .where(Conversation.user_id == me.user.id, Conversation.quick.is_(False))
             .order_by(Conversation.updated_at.desc())
             .limit(500)
         )
         return [_summary(request, c) for c in rows]
+
+
+@router.get("/quick")
+async def list_quick_prompts(request: Request, me: Me) -> list[dict[str, Any]]:
+    """What people asked for in quick prompts, and what came of it."""
+    async with request.app.state.db.session() as session:
+        rows = await session.scalars(
+            select(Conversation)
+            .where(
+                Conversation.user_id == me.user.id,
+                Conversation.quick.is_(True),
+                Conversation.outcome.is_not(None),
+            )
+            .order_by(Conversation.created_at.desc())
+            .limit(200)
+        )
+        return [_quick_entry(request, c) for c in rows]
+
+
+def _quick_entry(request: Request, c: Conversation) -> dict[str, Any]:
+    entry = _summary(request, c)
+    outcome, note = c.outcome, c.note
+    if outcome == "running" and not entry["running"]:
+        outcome, note = "stopped", "The service was restarted before this was finished."
+    return {**entry, "outcome": outcome, "note": note, "created_at": c.created_at}
 
 
 @router.post("/conversations", status_code=201)
@@ -100,7 +130,9 @@ async def create_conversation(body: NewConversation, request: Request, me: Me) -
     model_id = body.model_id or app.default_model
     _check_model(request, model_id)
     async with request.app.state.db.session.begin() as session:
-        conversation = Conversation(user_id=me.user.id, model_id=model_id, system_prompt=app.system_prompt)
+        conversation = Conversation(
+            user_id=me.user.id, model_id=model_id, system_prompt=app.system_prompt, quick=body.quick
+        )
         session.add(conversation)
     return _summary(request, conversation)
 
@@ -142,6 +174,10 @@ async def change_conversation(
         conversation = await session.get(Conversation, conversation_id)
         conversation.title = body.title or conversation.title
         conversation.model_id = body.model_id or conversation.model_id
+        if body.quick is False and conversation.quick:
+            if conversation_id in request.app.state.runs.active:
+                raise HTTPException(409, "The agent is still working on this")
+            conversation.quick, conversation.updated_at = False, now()
     return _summary(request, conversation)
 
 
@@ -180,17 +216,26 @@ async def send_message(conversation_id: str, body: NewMessage, request: Request,
         blocks.append({"type": "text", "text": body.text})
     # Part of the message rather than the system prompt, so that earlier turns never change.
     blocks.append({"type": "context", "text": f"[Sent {now():%A %Y-%m-%d %H:%M} UTC]"})
+    if conversation.quick:
+        if conversation.outcome:
+            raise HTTPException(409, "This quick prompt is over. Continue it as a chat, or start a new one.")
+        blocks.append({"type": "context", "text": INSTRUCTIONS})
+    elif conversation.outcome:
+        blocks.append({"type": "context", "text": CONTINUED})
 
-    run = state.runs.reserve(me.user.id, conversation_id)
+    run = state.runs.reserve(me.user.id, conversation_id, conversation.quick)
     if run is None:
         raise HTTPException(409, "The agent is still working on the last message")
     try:
         await state.files.link(conversation_id, body.file_ids)
         message = await state.runs.add_message(conversation_id, "user", blocks)
-        if message.seq == 0:
-            async with state.db.session.begin() as session:
-                first = await session.get(Conversation, conversation_id)
-                first.title = (" ".join(body.text.split()) or blocks[0]["name"])[:80]
+        async with state.db.session.begin() as session:
+            changed = await session.get(Conversation, conversation_id)
+            if message.seq == 0:
+                title = " ".join(body.text.split()) or blocks[0]["name"]
+                changed.title = title[: 200 if conversation.quick else 80]
+            # A former quick prompt is told once that it is a chat now.
+            changed.outcome = "running" if conversation.quick else None
         state.runs.start(run, model, conversation.system_prompt)
     except BaseException:
         state.runs.release(run)
@@ -241,6 +286,18 @@ async def answer_approval(
     run = _run(request, me, run_id)
     if not await request.app.state.runs.answer(run, approval_id, body.decision):
         raise HTTPException(409, "This question has already been answered")
+
+
+class Reply(BaseModel):
+    text: Text = Field(min_length=1, max_length=4000)
+
+
+@router.post("/runs/{run_id}/questions/{question_id}", status_code=204)
+async def answer_question(run_id: str, question_id: str, body: Reply, request: Request, me: Me) -> None:
+    if not body.text.strip():
+        raise HTTPException(422, "Write an answer")
+    if not request.app.state.runs.reply(_run(request, me, run_id), question_id, body.text.strip()):
+        raise HTTPException(409, "This question is no longer open")
 
 
 # --- Voice ---

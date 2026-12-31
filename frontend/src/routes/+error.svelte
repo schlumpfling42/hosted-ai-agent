@@ -8,7 +8,7 @@
 <div>
   <h1>{page.status === 404 ? "Page not found" : "This page didn't load"}</h1>
   <p>{page.error?.message}</p>
-  <a class="button" href={at("/")}>New chat</a>
+  <a class="button" href={at("/")}>Start again</a>
 </div>
 
 <style>

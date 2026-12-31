@@ -76,11 +76,11 @@ class Agent:
     async def ask(self, chat: str, text: str, files: tuple[str, ...] = ()) -> list[dict]:
         return await self.events(await self.send(chat, text, files))
 
-    async def asked(self, run: str, count: int = 1) -> list[dict]:
-        """Wait until the agent has asked for permission this many times."""
+    async def asked(self, run: str, count: int = 1, kind: str = "approval") -> list[dict]:
+        """Wait until the agent has asked for permission, or a question, this many times."""
         events = self.app.state.runs.runs[run].events
         async with asyncio.timeout(10):
-            while len(found := [e for e in events if e["type"] == "approval"]) < count:
+            while len(found := [e for e in events if e["type"] == kind]) < count:
                 await asyncio.sleep(0.01)
         return found
 

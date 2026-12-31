@@ -5,6 +5,8 @@ sign in with Google, chat with an agent, and give it files, plugins and connecto
 
 - **Sign-in:** Google, limited to the email addresses or domains that you allow. Login sessions can be listed and
   revoked.
+- **Quick prompts:** the start page takes one request, such as "Turn off Matt's light". The agent may ask a short question
+  or two, does it, and leaves a note in the history.
 - **Chats:** stored in a database. An answer keeps going if you close the tab, and is there when you return.
 - **Files:** uploads and generated files, with text extraction for PDF, Word, Excel, PowerPoint and text formats.
 - **Plugins:** a Python file in `plugins/`, or an installed package. Document generation (Word, PDF, Excel,
@@ -68,6 +70,15 @@ your words are added to it and nothing is sent. The agent still asks on the scre
 Recordings go only to the speech server, and the agent doesn't store them. `SPEECH_MODEL` picks another
 [faster-whisper](https://huggingface.co/Systran) model: a larger one understands more and is slower. Browsers allow the
 microphone only on `https` addresses and on localhost.
+
+### Quick prompts
+
+The app opens on a quick prompt. If the agent isn't sure what you mean, it checks its guess, with answers to tap. You can
+also type or speak the answer. It asks three questions at most, and gives up when one goes unanswered for ten minutes.
+Then the prompt is over, and "History" lists what you asked and what came of it. "Continue as a chat" turns an entry into
+a normal chat. For longer work, or with files, start with "New chat".
+
+How well it guesses depends on the model. Good names in Home Assistant, or under `devices` in `config.yaml`, save questions.
 
 ### Home Assistant
 
@@ -165,7 +176,7 @@ Tokens are encrypted with `SECRET_KEY`. If you change it, everyone has to sign i
   in your home.
 - **Plugins:** `@tool(..., ask=True)` makes the agent ask before each call, and `context.ask()` in the middle of one.
 
-A question waits up to 12 hours, also with the page closed. Restarting the service ends the answer that it belongs to.
+A question waits up to 12 hours, also with the page closed. In a quick prompt it waits ten minutes. Restarting the service ends the answer that it belongs to.
 What the agent searches for goes to public search engines without a question.
 
 ## How it fits together
@@ -176,6 +187,7 @@ What the agent searches for goes to public search engines without a question.
 | `auth.py` | Google sign-in and login sessions |
 | `api.py` | HTTP API for the web UI |
 | `runs.py` | The agent loop, streaming, stopping |
+| `quick.py` | What the agent is told in a quick prompt, and its limits |
 | `providers/` | One file for each kind of model API |
 | `connectors.py`, `network.py` | MCP servers, their OAuth, and the private-address check |
 | `accounts.py` | Sign-ins to the services that plugins work with |

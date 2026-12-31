@@ -18,7 +18,7 @@
   let open = $state(false);
   afterNavigate(() => (open = false));
 
-  const isChat = (url?: URL) => url?.pathname === at("/") || url?.pathname.startsWith(at("/chat/"));
+  const isChat = (url?: URL) => url?.pathname === at("/new") || url?.pathname.startsWith(at("/chat/"));
   onNavigate(({ from, to }) => {
     // Chats have their own transitions.
     if (!document.startViewTransition || prefersReducedMotion.current) return;
@@ -57,7 +57,7 @@
   $effect(() => {
     if (!app.config) return;
     app.act(async () => {
-      if ((await app.receiveShares()) && page.url.pathname !== at("/")) await goto(at("/"));
+      if ((await app.receiveShares()) && page.url.pathname !== at("/new")) await goto(at("/new"));
     });
   });
 

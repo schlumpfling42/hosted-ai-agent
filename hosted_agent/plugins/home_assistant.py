@@ -242,6 +242,11 @@ class Device:
         return " | ".join(p for p in parts if p)
 
 
+def _plain(text: str) -> str:
+    """For searching. Speech and typing often leave out the apostrophe in "Matt's"."""
+    return re.sub(r"['’]", "", text.lower().replace("_", " "))
+
+
 def _ago(moment: str) -> str:
     try:
         seconds = (datetime.now(UTC) - datetime.fromisoformat(moment)).total_seconds()
@@ -460,7 +465,7 @@ class HomeAssistantPlugin(AccountPlugin):
                 state=str(state["state"]),
                 attributes=state["attributes"],
                 changed=state.get("last_changed", ""),
-                words=" ".join(str(w) for w in words if w).lower().replace("_", " "),
+                words=_plain(" ".join(str(w) for w in words if w)),
             )
         return devices
 
@@ -493,7 +498,7 @@ class HomeAssistantPlugin(AccountPlugin):
         devices = list((await self._devices(account)).values())
         if not devices:
             return "Home Assistant has no devices that the agent may see."
-        found, words = devices, args.search.lower().replace("_", " ").split()
+        found, words = devices, _plain(args.search).split()
         if words:
             # "lights" should find "light". The best matches are those with the most words.
             scores = [

@@ -30,6 +30,16 @@ from .providers.base import (
     ToolSpec,
     Turn,
 )
+from .quick import (
+    ANSWER_SECONDS,
+    ASK_USER,
+    ASK_USER_SPEC,
+    MAX_NOTE,
+    MAX_QUESTIONS,
+    NoAnswer,
+    Question,
+    is_question,
+)
 
 logger = logging.getLogger(__name__)
 MAX_RESULT = 100_000
@@ -47,12 +57,16 @@ class Approval:
 
 
 class Run:
-    def __init__(self, user_id: str, conversation_id: str) -> None:
+    def __init__(self, user_id: str, conversation_id: str, quick: bool = False) -> None:
         self.id = new_id()
+        self.quick = quick
         self.user_id = user_id
         self.conversation_id = conversation_id
         self.events: list[dict[str, Any]] = []
         self.approvals: dict[str, Approval] = {}
+        self.questions: dict[str, asyncio.Future[str]] = {}
+        self.asked = 0
+        self.last_text = ""
         self.finished = False
         self.task: asyncio.Task | None = None
         self._changed = asyncio.Event()
@@ -69,13 +83,34 @@ class Run:
         source = {"connector": origin.connector, "tool": origin.name} if origin else {}
         self.emit("approval", id=call["id"], approval_id=id, note=note, **source)
         try:
-            async with asyncio.timeout(APPROVAL_SECONDS):
+            async with asyncio.timeout(ANSWER_SECONDS if self.quick else APPROVAL_SECONDS):
                 return await approval.answer
         except TimeoutError:
             return False
         finally:
             del self.approvals[id]
             self.emit("approval_done", id=call["id"], approval_id=id)
+
+    async def question(self, text: str, options: list[str], written: bool = False) -> str:
+        """Wait for the person's answer. `written` means that the question is already there as text."""
+        self.asked += 1
+        id = new_id()
+        reply = self.questions[id] = asyncio.get_running_loop().create_future()
+        self.emit("question", question_id=id, text=text, options=options, written=written)
+        answer = None
+        try:
+            async with asyncio.timeout(ANSWER_SECONDS):
+                answer = await reply
+        except TimeoutError:
+            raise NoAnswer(f"No answer to: {text}") from None
+        finally:
+            del self.questions[id]
+            self.emit("question_done", question_id=id, answer=answer)
+        return answer
+
+    @property
+    def waiting(self) -> bool:
+        return bool(self.approvals or self.questions)
 
     async def follow(self, start: int = 0) -> AsyncIterator[tuple[int, dict[str, Any]] | None]:
         """Yield events from `start` until the run ends. None means that nothing happened for a while."""
@@ -147,11 +182,11 @@ class RunService:
             self.providers[model.id] = create_provider(model)
         return self.providers[model.id]
 
-    def reserve(self, user_id: str, conversation_id: str) -> Run | None:
+    def reserve(self, user_id: str, conversation_id: str, quick: bool = False) -> Run | None:
         """Claim the conversation. Returns None if a run is already using it."""
         if conversation_id in self.active:
             return None
-        run = Run(user_id, conversation_id)
+        run = Run(user_id, conversation_id, quick)
         self.active[conversation_id] = self.runs[run.id] = run
         return run
 
@@ -180,6 +215,14 @@ class RunService:
         for item in answered:
             if not item.answer.done():
                 item.answer.set_result(decision != "deny")
+        return True
+
+    def reply(self, run: Run, question_id: str, text: str) -> bool:
+        """Returns False if the question is no longer open."""
+        waiting = run.questions.get(question_id)
+        if waiting is None or waiting.done():
+            return False
+        waiting.set_result(text)
         return True
 
     async def close(self) -> None:
@@ -226,6 +269,8 @@ class RunService:
             await self._loop(run, model, system, partial)
         except asyncio.CancelledError:
             status = "stopped"
+        except NoAnswer as exc:
+            status, run.last_text = "stopped", str(exc)
         except ProviderError as exc:
             status, error = "error", str(exc)
         except Exception:
@@ -236,10 +281,21 @@ class RunService:
                 await self.add_message(run.conversation_id, "assistant", [{"type": "text", "text": text}])
         except Exception:
             logger.exception("Could not save the partial answer of run %s", run.id)
+        note = error or run.last_text or ("Stopped." if status == "stopped" else "")
+        try:
+            if run.quick:
+                await self._conclude(run, status, note[:MAX_NOTE])
+        except Exception:
+            logger.exception("Could not save the outcome of run %s", run.id)
         finally:
             run.finished = True
-            run.emit("done", status=status, error=error)
+            run.emit("done", status=status, error=error, **({"note": note} if run.quick else {}))
             self.release(run)
+
+    async def _conclude(self, run: Run, status: str, note: str) -> None:
+        async with self.db.session.begin() as session:
+            if conversation := await session.get(Conversation, run.conversation_id):
+                conversation.outcome, conversation.note = status, note
 
     async def _loop(self, run: Run, model: ModelConfig, system: str, partial: list[str]) -> None:
         provider = self.provider(model)
@@ -257,6 +313,8 @@ class RunService:
             own = {n: t for n, t in self.tools.items() if t.plugin not in opened.plugins_off}
             tools = {**own, **opened.tools}
             specs = [ToolSpec(t.name, t.description, t.schema) for _, t in sorted(tools.items())]
+            if run.quick:
+                specs.append(ASK_USER_SPEC)
 
             for _ in range(self.settings.max_steps):
                 turn: Turn | None = None
@@ -285,16 +343,30 @@ class RunService:
                     )
                 partial.clear()
                 history.append(HistoryMessage("assistant", turn.blocks, turn.native))
+                text = "\n".join(b["text"] for b in turn.blocks if b["type"] == "text").strip()
 
                 if turn.stop == "max_tokens":
                     raise ProviderError("The answer was cut off because it reached the length limit.")
                 if turn.stop == "refusal":
                     raise ProviderError("The model declined to answer this.")
                 if turn.stop == "end":
+                    if run.quick and is_question(text) and run.asked < MAX_QUESTIONS:
+                        answer = [{"type": "text", "text": await run.question(text, [], written=True)}]
+                        await self.add_message(run.conversation_id, "user", answer)
+                        history.append(HistoryMessage("user", answer))
+                        continue
+                    run.last_text = text
                     return
                 if turn.stop == "tool_use":
                     calls = [b for b in turn.blocks if b["type"] == "tool_call"]
-                    results = await asyncio.gather(*(self._call(run, tools, history, c) for c in calls))
+                    # Nothing else may happen before the person has answered.
+                    first = next((c for c in calls if run.quick and c["name"] == ASK_USER), None)
+                    results = await asyncio.gather(
+                        *(
+                            self._call(run, tools, history, c, held=first is not None and c is not first)
+                            for c in calls
+                        )
+                    )
                     await self.add_message(run.conversation_id, "tool", results)
                     history.append(HistoryMessage("tool", results))
             raise ProviderError(f"Stopped after {self.settings.max_steps} steps. Send a message to continue.")
@@ -305,10 +377,17 @@ class RunService:
         tools: dict[str, Tool],
         history: list[HistoryMessage],
         call: dict[str, Any],
+        held: bool = False,
     ) -> dict[str, Any]:
         run.emit("tool_start", id=call["id"], name=call["name"], input=call["input"])
         tool, denied = tools.get(call["name"]), False
-        if tool is None:
+        if held:
+            result = ToolResult(
+                "Not done, because the question comes first. Go by its answer.", is_error=True
+            )
+        elif run.quick and call["name"] == ASK_USER:
+            result = await self._question(run, call["input"])
+        elif tool is None:
             result = ToolResult(f"There is no tool named {call['name']!r}.", is_error=True)
         elif problem := invalid_input(tool.schema, call["input"]):
             result = ToolResult(f"The arguments don't match the tool's schema: {problem}", is_error=True)
@@ -329,6 +408,15 @@ class RunService:
         }
         run.emit(**{**block, "type": "tool_end", "text": text[:2000]})
         return block
+
+    async def _question(self, run: Run, arguments: Any) -> ToolResult:
+        if problem := invalid_input(ASK_USER_SPEC.schema, arguments):
+            return ToolResult(f"The arguments don't match the tool's schema: {problem}", is_error=True)
+        if run.asked >= MAX_QUESTIONS:
+            text = "You can't ask anything more. Finish without it, or say in one sentence what was unclear."
+            return ToolResult(text, is_error=True)
+        asked = Question.model_validate(arguments)
+        return ToolResult(await run.question(asked.question, asked.options))
 
     async def _allowed(
         self, run: Run, tool: Tool, history: list[HistoryMessage], call: dict[str, Any]

@@ -24,7 +24,7 @@
     }
   },
   "shortcuts": [
-    { "name": "New chat", "url": "./", "icons": [{ "src": "icon-192.png", "sizes": "192x192" }] },
+    { "name": "New chat", "url": "new", "icons": [{ "src": "icon-192.png", "sizes": "192x192" }] },
     { "name": "Files", "url": "files", "icons": [{ "src": "icon-192.png", "sizes": "192x192" }] }
   ]
 }

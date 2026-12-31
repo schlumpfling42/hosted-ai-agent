@@ -14,7 +14,7 @@
 
   let { chat }: { chat: Chat } = $props();
 
-  const path = $derived(chat.id ? `/chat/${chat.id}` : "/");
+  const path = $derived(chat.id ? `/chat/${chat.id}` : "/new");
   const draft = $derived(app.draft(path));
   const title = $derived(app.chats.find((c) => c.id === chat.id)?.title ?? chat.title);
   let composer: Composer;
@@ -83,7 +83,7 @@
     const id = chat.id!;
     app.chats = app.chats.filter((c) => c.id !== id);
     try {
-      await goto(at("/"));
+      await goto(at("/new"));
       await api(`/api/conversations/${id}`, { method: "DELETE" });
       forget(id);
     } finally {
