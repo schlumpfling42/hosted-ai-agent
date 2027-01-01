@@ -1,6 +1,6 @@
 <!--
   A quick prompt: a small panel over the start page that shows only what matters right now, which is the question or the
-  result. With `photos` it is about a photo.
+  result. With `photos` it is about a photo. Until something is sent, people can switch between the two.
 -->
 <script lang="ts">
   import { onMount, untrack } from "svelte";
@@ -12,6 +12,7 @@
   import Ask from "./Ask.svelte";
   import { Chat, onScreen } from "./chat.svelte.ts";
   import Composer from "./Composer.svelte";
+  import Icon from "./Icon.svelte";
   import CopyButton from "./CopyButton.svelte";
   import Markdown from "./Markdown.svelte";
   import { rise } from "./motion.ts";
@@ -23,21 +24,24 @@
   type Props = {
     /** One that is still going. */
     running?: Conversation;
+    /** What it starts with. */
     photos?: boolean;
   };
-  let { running, photos = false }: Props = $props();
+  let { running, photos: first = false }: Props = $props();
   let chat = $state.raw(untrack(() => new Chat(running, true)));
   let sheet: Sheet;
   let done = $state<HTMLButtonElement>();
   let composer = $state<Composer>();
-  let photo = $state.raw<Photo | null>(untrack(() => (photos ? app.photo : sent(running))));
+  /** The photo that was taken, also while the panel asks for a prompt without one. */
+  let taken = $state.raw<Photo | null>(untrack(() => (first ? app.photo : sent(running))));
+  let photos = $state(untrack(() => first || taken !== null));
+  const photo = $derived(photos ? taken : null);
   app.photo = null;
   let uploading = $state(false);
   let closed = false;
-  const draft = app.draft(untrack(() => (photos ? "/photo" : "/quick")));
-  const models = $derived(photos || photo ? canSee() : (app.config?.models ?? []));
-  const choice = [draft.model, app.config?.default_model];
-  draft.model = untrack(() => (models.find((m) => choice.includes(m.id)) ?? models[0])?.id ?? "");
+  const draft = $derived(app.draft(photos ? "/photo" : "/quick"));
+  const models = $derived(photos ? canSee() : (app.config?.models ?? []));
+  untrack(chooseModel);
   const name = $derived(photos ? "Photo" : "Quick prompt");
 
   const over = $derived(chat.id !== null && !chat.busy);
@@ -74,7 +78,24 @@
     chat = new Chat(undefined, true);
   }
 
-  const take = (camera: boolean) => pickPhoto(camera, (taken) => void (photo = taken));
+  /** Not every model can look at pictures, so the prompt and the photo each have their own choice. */
+  function chooseModel() {
+    const choice = [draft.model, app.config?.default_model];
+    draft.model = (models.find((m) => choice.includes(m.id)) ?? models[0])?.id ?? "";
+  }
+
+  const take = (camera: boolean) => pickPhoto(camera, (picked) => void (taken = picked));
+
+  /** What was typed comes along. */
+  function change(to: boolean) {
+    if (to === photos) return;
+    const { text } = draft;
+    if (text.trim()) draft.text = "";
+    photos = to;
+    if (text.trim()) draft.text = text;
+    chooseModel();
+    if (photos && !taken) take(true);
+  }
 
   function suggest(text: string) {
     draft.text = text;
@@ -86,8 +107,8 @@
     if (!photo) return [];
     uploading = true;
     try {
-      photo = await store(photo);
-      return [photo];
+      taken = await store(photo);
+      return [taken];
     } finally {
       uploading = false;
     }
@@ -123,7 +144,23 @@
   <title>{chat.question || chat.waiting ? "? " : chat.busy ? "● " : ""}{name}</title>
 </svelte:head>
 
-<Sheet bind:this={sheet} icon={photos || photo ? "camera" : "bolt"} title={request || name}>
+{#snippet kinds()}
+  <div class="kinds" role="group" aria-label="What to ask about">
+    <button class="ghost" aria-pressed={!photos} onclick={() => change(false)}>
+      <Icon name="bolt" size={18} /> Prompt
+    </button>
+    <button class="ghost" aria-pressed={photos} onclick={() => change(true)}>
+      <Icon name="camera" size={18} /> Photo
+    </button>
+  </div>
+{/snippet}
+
+<Sheet
+  bind:this={sheet}
+  icon={photos ? "camera" : "bolt"}
+  title={request || name}
+  instead={!chat.items.length && !uploading && canSee().length ? kinds : undefined}
+>
   {#if chat.items.length}
     <div class="now">
       {@render picture()}
@@ -185,7 +222,7 @@
     </div>
   {/if}
 
-  {#if !chat.items.length && (photos || photo)}
+  {#if !chat.items.length && photos}
     <div class="setup">
       {@render picture()}
       {#if uploading}
@@ -210,24 +247,46 @@
     </div>
   {/if}
   {#if chat.question || (!chat.items.length && !uploading && (photo || !photos))}
-    <Composer
-      bind:this={composer}
-      {draft}
-      running={false}
-      send={() => app.act(send)}
-      stop={() => chat.stop()}
-      placeholder={chat.question
-        ? "Or say it another way"
-        : photo
-          ? "What should I do with it?"
-          : "Ask for one thing"}
-      {models}
-      files={false}
-    />
+    {#key photos}
+      <Composer
+        bind:this={composer}
+        {draft}
+        running={false}
+        send={() => app.act(send)}
+        stop={() => chat.stop()}
+        placeholder={chat.question
+          ? "Or say it another way"
+          : photo
+            ? "What should I do with it?"
+            : "Ask for one thing"}
+        {models}
+        files={false}
+      />
+    {/key}
   {/if}
 </Sheet>
 
 <style>
+  .kinds {
+    display: flex;
+    gap: 0.2rem;
+    margin-left: -0.5rem;
+    padding: 0.2rem;
+    border-radius: 99px;
+    background: color-mix(in srgb, var(--ink) 6%, transparent);
+  }
+  .kinds button {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    padding: 0 0.9rem;
+    border-radius: 99px;
+  }
+  .kinds [aria-pressed="true"] {
+    font-weight: 600;
+    color: var(--accent);
+    background: color-mix(in srgb, var(--accent) 17%, transparent);
+  }
   .now {
     display: grid;
     grid-template-columns: minmax(0, 1fr);

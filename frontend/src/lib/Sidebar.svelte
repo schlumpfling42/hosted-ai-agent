@@ -8,6 +8,8 @@
   import { dayGroup } from "./format.ts";
   import Icon, { type IconName } from "./Icon.svelte";
   import { quick, shuffle } from "./motion.ts";
+  import { canSee } from "./photo.ts";
+  import { snap } from "./quick.ts";
 
   let filter = $state("");
   let search: HTMLInputElement;
@@ -71,7 +73,14 @@
 <!-- On a phone, the bar at the bottom opens either the part with the chats or the one with everything else. -->
 <div class="wide">
   <a class="brand" href={at("/")} aria-label="Agent, start page"><Bot size={24} /> Agent</a>
-  <a class="button primary" href={at("/quick")}><Icon name="bolt" /> Quick prompt</a>
+  <div class="ask">
+    <a class="button primary" href={at("/quick")}><Icon name="bolt" /> Quick prompt</a>
+    {#if canSee().length}
+      <a class="button icon" href={at("/photo")} onclick={snap} aria-label="Photo" title="Photo">
+        <Icon name="camera" />
+      </a>
+    {/if}
+  </div>
   {@render link({ path: "/", icon: "home", label: "Home" })}
 </div>
 <div class="more">
@@ -150,11 +159,16 @@
     color: inherit;
     text-decoration: none;
   }
+  .ask {
+    display: flex;
+    gap: 0.4rem;
+    margin-bottom: 0.5rem;
+  }
   .primary {
+    flex: 1;
     display: flex;
     align-items: center;
     gap: 0.6rem;
-    margin-bottom: 0.5rem;
     padding-inline: calc(0.7rem - 1px);
     font-weight: 600;
   }

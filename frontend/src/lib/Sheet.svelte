@@ -8,11 +8,13 @@
   type Props = {
     icon: IconName;
     title: string;
+    /** Shown in place of the icon and the title. */
+    instead?: Snippet;
     /** More buttons next to the cross. */
     buttons?: Snippet;
     children: Snippet;
   };
-  let { icon, title, buttons, children }: Props = $props();
+  let { icon, title, instead, buttons, children }: Props = $props();
   let dialog: HTMLDialogElement;
   let cameFromApp = false;
   let pressedOutside = false;
@@ -39,8 +41,12 @@
 >
   <div class="panel">
     <header>
-      <Icon name={icon} size={18} />
-      <h2 id="sheet-title">{title}</h2>
+      {#if instead}
+        {@render instead()}
+      {:else}
+        <Icon name={icon} size={18} />
+      {/if}
+      <h2 id="sheet-title" class={{ unseen: instead }}>{title}</h2>
       {@render buttons?.()}
       <button class="ghost icon" aria-label="Close" onclick={close}>
         <Icon name="close" />
@@ -99,6 +105,9 @@
     font: 500 0.98rem/1.4 var(--body);
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+  .unseen {
+    opacity: 0;
   }
   /* On a phone it comes from the bottom, where the thumb is. */
   @media (max-width: 760px) {
