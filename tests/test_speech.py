@@ -40,6 +40,7 @@ async def test_speech_becomes_text(make_agent, speech):
     settings = {"speech_base_url": f"{speech.url}/v1/", "speech_api_key": "secret", "speech_language": "en"}
     async with make_agent(**settings) as agent:
         assert (await agent.call("GET", "/api/config"))["voice"] is True
+        assert (await agent.call("GET", "/api/config"))["voice_language"] == "en"
         heard = await agent.call("POST", "/api/speech", content=b"sound", headers=WEBM)
         assert heard == {"text": "Turn on the kitchen light."}
         assert speech.requests == [

@@ -7,6 +7,7 @@
   import { at } from "#lib/at.ts";
   import { browserName, when } from "#lib/format.ts";
   import { quick, shuffle } from "#lib/motion.ts";
+  import { phoneListens } from "#lib/phone-speech.ts";
   import Panel from "#lib/Panel.svelte";
   import { push } from "#lib/push.svelte.ts";
   import Row from "#lib/Row.svelte";
@@ -37,6 +38,16 @@
       checked={app.liveText}
       change={(on) => app.setLiveText(on)}
     />
+    {#if phoneListens}
+      <div class="next">
+        <Switch
+          label="Use this phone's speech recognition"
+          hint="The phone may send what you say to Google. If it can't understand speech, your own server does it. This applies to this browser."
+          checked={app.phoneSpeech}
+          change={(on) => app.setPhoneSpeech(on)}
+        />
+      </div>
+    {/if}
     <h2>Sign-ins</h2>
   {/if}
   <ul>
@@ -57,5 +68,8 @@
   h2 {
     margin: 1.6rem 0 0.6rem;
     font-size: 1.1rem;
+  }
+  .next {
+    margin-top: 0.6rem;
   }
 </style>

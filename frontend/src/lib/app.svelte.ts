@@ -86,6 +86,8 @@ class App {
   theme = $state<Theme>("auto");
   /** Shows speech as text while someone speaks, and leaves it to them to send it. */
   liveText = $state(false);
+  /** The phone's own speech recognition comes first, and the speech server is the fallback. */
+  phoneSpeech = $state(false);
   /** The server can't be reached. */
   offline = $state(false);
   installPrompt = $state.raw<InstallPrompt | null>(null);
@@ -163,6 +165,11 @@ class App {
   setLiveText(on: boolean) {
     this.liveText = on;
     localStorage.setItem("live-text", on ? "on" : "off");
+  }
+
+  setPhoneSpeech(on: boolean) {
+    this.phoneSpeech = on;
+    localStorage.setItem("phone-speech", on ? "on" : "off");
   }
 
   /** Gives the phone's status bar the colour of the page. */

@@ -123,6 +123,7 @@ export type Config = {
   models: { id: string; label: string }[];
   default_model: string;
   voice: boolean;
+  voice_language: string;
   /** Browsers need it to take push messages from this service. */
   push_key: string;
 };

@@ -26,11 +26,19 @@
     placeholder = "Message the agent",
     files = true,
   }: Props = $props();
+  const voice = new Voice();
   const HINTS = {
     starting: "Turning on the microphone",
     listening: "Listening. Pause when you're done.",
     writing: "Writing down what you said",
   };
+  const hint = $derived(
+    voice.state === "off"
+      ? ""
+      : voice.state === "listening" && voice.again
+        ? "Please say that again."
+        : HINTS[voice.state],
+  );
   let picker: HTMLInputElement;
   let area: HTMLTextAreaElement;
 
@@ -63,7 +71,6 @@
     draft.upload(event.clipboardData.files);
   }
 
-  const voice = new Voice();
   /** Someone pressed Send while they were still speaking. */
   let sendAfter = false;
   /** The box shows what is being said, so nobody can type there. */
@@ -88,7 +95,10 @@
     const checking = live;
     let text: string;
     try {
-      text = await voice.listen(checking ? show : undefined);
+      text = await voice.listen(
+        checking ? show : undefined,
+        app.phoneSpeech ? { language: app.config?.voice_language ?? "" } : undefined,
+      );
     } finally {
       live = false;
     }
@@ -141,7 +151,7 @@
     {/if}
     <textarea
       rows="1"
-      placeholder={voice.state === "off" ? placeholder : HINTS[voice.state]}
+      placeholder={hint || placeholder}
       aria-label="Message"
       bind:this={area}
       bind:value={draft.text}
@@ -178,7 +188,7 @@
           <Icon name="mic" />
         </button>
       {/if}
-      <span class="spoken" role="status">{voice.state === "off" ? "" : HINTS[voice.state]}</span>
+      <span class="spoken" role="status">{hint}</span>
       {#if running}
         <button type="button" class="go stop" aria-label="Stop" onclick={() => app.act(stop)}><i></i></button>
       {:else}
