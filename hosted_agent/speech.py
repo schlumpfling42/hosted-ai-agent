@@ -1,6 +1,7 @@
 """Turns recorded speech into text, with a server that speaks the OpenAI transcriptions API."""
 
 import json
+import re
 import time
 from collections.abc import Awaitable, Callable
 
@@ -13,6 +14,26 @@ FORMATS = {"audio/webm": "webm", "audio/ogg": "ogg", "audio/mp4": "mp4", "audio/
 MAX_HINT = 600
 """In characters. Whisper models read only about 220 tokens of it."""
 HINT_SECONDS = 600
+
+
+def repeats(text: str) -> bool:
+    """Whether the model got stuck, as in "turn off, turn off, turn off". Few people talk like that."""
+    words = re.findall(r"\w+", text.lower())
+    for length in range(1, (len(words) + 1) // 3 + 1):
+        # How many words in a row equal the ones before them. The last round is often cut off.
+        enough = 4 if length < 3 else length * 2 - 1
+        same = 0
+        for word, earlier in zip(words[length:], words, strict=False):
+            same = same + 1 if word == earlier else 0
+            if same >= enough:
+                return True
+    return False
+
+
+def echoes(text: str, hint: str) -> bool:
+    """Whether the model read out a part of the hint instead of what it heard."""
+    names = hint.rstrip(".").lower().split(", ")
+    return any(", ".join(names[i : i + 3]) in text.lower() for i in range(len(names) - 2))
 
 
 class SpeechError(Exception):
@@ -55,10 +76,20 @@ class SpeechService:
         return hint
 
     async def transcribe(self, user_id: str, audio: bytes, mime: str) -> str:
+        """Hints make a model more likely to get stuck. Then it listens again without them."""
+        hint = await self._hint(user_id)
+        text = await self._ask(audio, mime, hint)
+        if hint and (repeats(text) or echoes(text, hint)):
+            text = await self._ask(audio, mime, "")
+        if repeats(text):
+            raise SpeechError("I didn't understand that. Say it again, or type it.")
+        return text
+
+    async def _ask(self, audio: bytes, mime: str, hint: str) -> str:
         fields = {"model": self.model, "response_format": "json"}
         if self.language:
             fields["language"] = self.language
-        if hint := await self._hint(user_id):
+        if hint:
             fields["prompt"] = hint
         file = (f"speech.{FORMATS[mime]}", audio, mime)
         try:

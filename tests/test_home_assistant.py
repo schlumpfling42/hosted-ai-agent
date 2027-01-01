@@ -304,6 +304,8 @@ async def test_names_help_to_understand_speech(make_agent, home):
             heard.append(form.get("prompt"))
         return JSONResponse({"text": "hi"})
 
+    home.states.append(state("automation.night", "on", "Turn off kitchen light"))
+
     async def speak(agent):
         await agent.call("POST", "/api/speech", content=b"x", headers={"content-type": "audio/webm"})
 
