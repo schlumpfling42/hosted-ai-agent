@@ -277,7 +277,7 @@ async def test_cleaning_up_results(agent, model):
     await agent.call("DELETE", f"{path}/results", 204, params=until)
     [task] = await tasks(agent)
     assert task["results"] == [] and task["next_run_at"]
-    assert len(await agent.call("GET", "/api/files")) == 3
+    assert await agent.call("GET", "/api/files") == []
 
     await agent.call("DELETE", f"{path}/results", 422)
     await agent.call("DELETE", "/api/schedules/nope/results", 404, params=until)

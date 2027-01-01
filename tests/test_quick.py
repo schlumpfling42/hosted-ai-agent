@@ -118,3 +118,34 @@ async def test_a_photo_can_have_a_longer_answer(agent, model):
     await agent.call("PATCH", f"/api/conversations/{chat}", json={"quick": False})
     await agent.ask(chat, "When was it?")
     assert picture in model.requests[1]["messages"][1]["content"]
+
+
+async def test_files_go_with_what_they_were_made_in(agent, model):
+    def make(name: str) -> list:
+        return [[call("create_document", filename=name, format="md", content="- [ ] a")], "Done."]
+
+    async def names() -> set[str]:
+        return {f["name"] for f in await agent.call("GET", "/api/files")}
+
+    photo = await agent.upload("photo.jpg", b"\xff\xd8\x00")
+    letter = await agent.upload("letter.txt", b"Dear Sam")
+    model.replies = [*make("list"), *make("shared"), *make("plan"), "Read it."]
+    quick, other, chat = [await agent.new_chat(quick=quick) for quick in (True, True, False)]
+    await agent.ask(quick, "Make a list", (photo["id"],))
+    await agent.ask(other, "Make a list")
+    await agent.ask(chat, "Make a plan", (letter["id"],))
+    [shared] = [f for f in await agent.call("GET", "/api/files") if f["name"] == "shared.md"]
+    await agent.ask(chat, "Read this", (shared["id"],))
+    counts = {e["id"]: e["files"] for e in await agent.call("GET", "/api/quick")}
+    assert counts == {quick: 2, other: 0}
+    assert (await agent.call("GET", f"/api/conversations/{quick}"))["files"] == 2
+
+    await agent.call("DELETE", f"/api/conversations/{quick}", 204)
+    assert await names() == {"letter.txt", "shared.md", "plan.md"}
+    # It is also in the chat, and goes with the last place that it is in. What was uploaded for a chat stays.
+    await agent.call("DELETE", f"/api/conversations/{other}", 204)
+    assert await names() == {"letter.txt", "shared.md", "plan.md"}
+    await agent.call("DELETE", f"/api/conversations/{chat}", 204)
+    assert await names() == {"letter.txt"}
+    folder = agent.app.state.files.directory
+    assert {p.stem for p in folder.rglob("*") if p.is_file()} == {letter["id"]}

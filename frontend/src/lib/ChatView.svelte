@@ -132,7 +132,7 @@
         aria-label={confirming ? undefined : "Delete chat"}
         onclick={() => app.act(remove)}
       >
-        {#if confirming}Really delete?{:else}<Icon name="trash" />{/if}
+        {#if confirming}Delete chat and its files?{:else}<Icon name="trash" />{/if}
       </button>
     {/if}
   {/if}

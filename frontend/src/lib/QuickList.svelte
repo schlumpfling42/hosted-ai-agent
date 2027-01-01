@@ -5,6 +5,7 @@
   import { api, type QuickEntry } from "./api.ts";
   import { app } from "./app.svelte.ts";
   import { at } from "./at.ts";
+  import DeleteButton from "./DeleteButton.svelte";
   import { when } from "./format.ts";
   import Icon from "./Icon.svelte";
   import { quick, shuffle } from "./motion.ts";
@@ -23,7 +24,7 @@
 </script>
 
 <ul>
-  {#each entries as { id, title, note, outcome, waiting, created_at } (id)}
+  {#each entries as { id, title, note, outcome, waiting, created_at, files } (id)}
     <li transition:slide={quick()} animate:flip={shuffle()}>
       <span class={["mark", outcome]}>
         <Icon name={outcome === "done" ? "check" : outcome === "running" ? "bolt" : "close"} size={16} />
@@ -46,14 +47,7 @@
         >
           <Icon name="chat" />
         </button>
-        <button
-          class="ghost icon"
-          aria-label="Delete {title}"
-          title="Delete"
-          onclick={() => app.act(() => remove(id))}
-        >
-          <Icon name="trash" />
-        </button>
+        <DeleteButton label="Delete {title}" {files} remove={() => remove(id)} />
       {/if}
     </li>
   {/each}
