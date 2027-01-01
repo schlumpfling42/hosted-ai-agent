@@ -11,11 +11,12 @@ from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import ColumnElement, Select, delete, exists, func, or_, select
+from sqlalchemy import ColumnElement, Select, and_, delete, exists, func, or_, select
 from sqlalchemy.orm import aliased
 
 from .db import Conversation, ConversationFile, Database, StoredFile, new_id
 from .plugins.base import ToolError
+from .providers.base import IMAGE_TYPES
 
 logger = logging.getLogger(__name__)
 MAX_TEXT = 2_000_000
@@ -36,7 +37,9 @@ def _made_in(*columns: Any) -> Select[Any]:
         .select_from(ConversationFile)
         .join(StoredFile, StoredFile.id == ConversationFile.file_id)
         .join(Conversation, Conversation.id == ConversationFile.conversation_id)
-        .where(or_(StoredFile.origin == "generated", Conversation.quick))
+        .where(
+            or_(StoredFile.origin == "generated", and_(Conversation.quick, StoredFile.mime.in_(IMAGE_TYPES)))
+        )
     )
 
 

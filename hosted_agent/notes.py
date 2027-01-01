@@ -88,8 +88,9 @@ class NoteService:
             return None
         return await self._read(file)
 
-    async def save(self, note: Note, text: str) -> Note:
-        """Raises NoteChanged if `note` isn't the newest version."""
+    async def save(self, note: Note, text: str, conversation_id: str | None = None) -> Note:
+        """Raises NoteChanged if `note` isn't the newest version. A conversation that changes a note uses it
+        from then on, so the note outlives the one that it was made in."""
         if len(text.encode()) > MAX_NOTE:
             raise NoteError("This note is too long.")
         async with self._lock:
@@ -104,6 +105,8 @@ class NoteService:
                 file = await self.files.replace_text(newest.file, text)
             except FileTooLarge:
                 raise NoteError("Your storage is full.") from None
+            if conversation_id:
+                await self.files.link(conversation_id, [file.id])
             return await self._read(file)
 
     def _changed_at(self, file: StoredFile) -> datetime:
@@ -182,7 +185,7 @@ class NotesPlugin(Plugin):
         else:
             text = note.text.replace(args.old_text, args.new_text)
         try:
-            note = await self.service.save(note, text)
+            note = await self.service.save(note, text, context.conversation_id)
         except NoteError as exc:
             raise ToolError(str(exc)) from None
         return f"Changed “{note.title}”. {note.done} done, {len(note.open)} open."
