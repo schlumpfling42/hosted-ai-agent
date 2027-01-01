@@ -74,11 +74,7 @@
     if (!app.config) return;
     const refresh = () => {
       if (document.visibilityState !== "visible") return;
-      app.loadChats().catch(() => {});
-      app.loadSchedules().catch(() => {});
-      app.loadNews().catch(() => {});
-      app.loadNotes().catch(() => {});
-      if (app.history.some((e) => e.running)) app.loadHistory().catch(() => {});
+      app.loadLists().catch(() => {});
     };
     const timer = setInterval(refresh, working ? 2500 : 30_000);
     document.addEventListener("visibilitychange", refresh);

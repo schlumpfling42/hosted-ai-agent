@@ -37,7 +37,7 @@
 
   async function remove() {
     await api(`/api/conversations/${result.id}`, { method: "DELETE" });
-    await Promise.all([app.loadSchedules(), app.loadHistory(), app.loadNews()]);
+    await app.loadLists();
     await goto(at(back.path), { replace: true });
   }
 </script>
