@@ -25,6 +25,7 @@
   },
   "shortcuts": [
     { "name": "Quick prompt", "url": "quick", "icons": [{ "src": "icon-192.png", "sizes": "192x192" }] },
+    { "name": "Photo", "url": "photo", "icons": [{ "src": "icon-192.png", "sizes": "192x192" }] },
     { "name": "New chat", "url": "new", "icons": [{ "src": "icon-192.png", "sizes": "192x192" }] },
     { "name": "Files", "url": "files", "icons": [{ "src": "icon-192.png", "sizes": "192x192" }] }
   ]

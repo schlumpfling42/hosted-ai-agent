@@ -68,9 +68,12 @@ class Run:
         quick: bool = False,
         time_zone: str = "",
         schedule_id: str | None = None,
+        photo: bool = False,
     ) -> None:
         self.id = new_id()
         self.quick = quick
+        self.photo = photo
+        """A quick prompt about a picture. Its answer can be longer than a note."""
         self.time_zone = time_zone
         self.schedule_id = schedule_id
         """Set for a run of a scheduled task. Nobody watches it, and it has no questions of its own."""
@@ -307,7 +310,7 @@ class RunService:
             logger.exception("Could not save the partial answer of run %s", run.id)
         note = error or run.last_text or ("Stopped." if status == "stopped" else "")
         noted = run.quick or run.schedule_id is not None
-        if not run.quick:
+        if not run.quick or run.photo:
             note = first_line(note)
         try:
             await self._conclude(run, status, note[:MAX_NOTE])

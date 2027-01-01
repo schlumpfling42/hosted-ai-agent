@@ -18,7 +18,7 @@ from .files import FileTooLarge
 from .notifications import kind, path
 from .providers.base import IMAGE_TYPES
 from .push import Address, PushError
-from .quick import CONTINUED, INSTRUCTIONS
+from .quick import CONTINUED, INSTRUCTIONS, PHOTO_INSTRUCTIONS
 from .schedules import Change, ScheduleError, is_paused, local_time
 from .speech import FORMATS, SpeechError
 
@@ -33,7 +33,7 @@ MAX_SPEECH_BYTES = 10_000_000
 async def get_config(request: Request, me: Me) -> dict[str, Any]:
     app = request.app.state.settings.app
     return {
-        "models": [{"id": m.id, "label": m.label or m.id} for m in app.models],
+        "models": [{"id": m.id, "label": m.label or m.id, "vision": m.vision} for m in app.models],
         "default_model": app.default_model,
         "max_upload_mb": request.app.state.settings.max_upload_mb,
         "voice": request.app.state.speech.enabled,
@@ -228,6 +228,7 @@ async def send_message(conversation_id: str, body: NewMessage, request: Request,
         blocks.append(
             {"type": "file", "file_id": file.id, "name": file.name, "mime": file.mime, "text": text}
         )
+    photo = conversation.quick and any(b["mime"] in IMAGE_TYPES for b in blocks)
     if body.text.strip():
         blocks.append({"type": "text", "text": body.text})
     # Part of the message rather than the system prompt, so that earlier turns never change.
@@ -235,11 +236,13 @@ async def send_message(conversation_id: str, body: NewMessage, request: Request,
     if conversation.quick:
         if conversation.outcome:
             raise HTTPException(409, "This quick prompt is over. Continue it as a chat, or start a new one.")
-        blocks.append({"type": "context", "text": INSTRUCTIONS})
+        blocks.append({"type": "context", "text": PHOTO_INSTRUCTIONS if photo else INSTRUCTIONS})
     elif conversation.outcome:
         blocks.append({"type": "context", "text": CONTINUED})
 
-    run = state.runs.reserve(me.user.id, conversation_id, quick=conversation.quick, time_zone=body.time_zone)
+    run = state.runs.reserve(
+        me.user.id, conversation_id, quick=conversation.quick, photo=photo, time_zone=body.time_zone
+    )
     if run is None:
         raise HTTPException(409, "The agent is still working on the last message")
     try:

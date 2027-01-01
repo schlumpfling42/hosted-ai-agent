@@ -7,6 +7,7 @@ sign in with Google, chat with an agent, and give it files, plugins and connecto
   revoked.
 - **Quick prompts:** one request, such as "Turn off Matt's light". The agent may ask a short question
   or two, does it, and leaves a note in the history.
+- **Photos:** take a picture of a letter, a plant or a label, and ask about it.
 - **Scheduled tasks:** "Check my mail every morning at 6 and tell me what is important". The agent does it by itself,
   and keeps the result for you.
 - **Notifications:** your phone or computer tells you about an answer, a result or a question that you haven't seen, also
@@ -104,6 +105,16 @@ goes on. If the agent was waiting for an answer, closing the panel cancels the r
 work, or with files, start with "New chat".
 
 How well it guesses depends on the model. Good names in Home Assistant, or under `devices` in `config.yaml`, save questions.
+
+### Photos
+
+"Photo" on the start page opens the camera. The photo then appears in the same kind of panel as a quick prompt: tap a
+suggestion, or type or say what to do with it. "Ask more about it" asks something else about the same photo, and
+"Continue as a chat" takes it along. "Choose a picture" takes one that you already have.
+
+The tile appears only if a model has `vision: true` in `config.yaml` and can look at pictures. The photo is made smaller
+and loses the place where it was taken before it leaves the phone. It is uploaded with the first question about it, and is
+then on the "Files" page, where you can delete it.
 
 ### Scheduled tasks
 

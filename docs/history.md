@@ -49,7 +49,7 @@ choices, so that a later change doesn't undo one of them by accident. Dates are 
   on the processor, so the graphics memory stays free for the model.
 - **PostgreSQL in Docker, SQLite outside.** Trying it on a PC needs no database server.
 - **Closing a quick prompt that waits for an answer cancels it.** Work that needs no answer goes on. `dismissed()` in
-  `quick/+page.svelte` decides this.
+  `QuickPanel.svelte` decides this.
 
 ## Considered and left out
 

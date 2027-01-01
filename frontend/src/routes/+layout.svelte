@@ -20,7 +20,8 @@
   afterNavigate(() => (open = false));
 
   const isChat = (url?: URL) => url?.pathname === at("/new") || url?.pathname.startsWith(at("/chat/"));
-  const isStart = (url?: URL) => url?.pathname === at("/") || url?.pathname === at("/quick");
+  const isStart = (url?: { pathname: string }) =>
+    ["/", "/quick", "/photo"].some((path) => url?.pathname === at(path));
   onNavigate(({ from, to }) => {
     // Chats have their own transitions, and a quick prompt opens over the start page.
     if (!document.startViewTransition || prefersReducedMotion.current) return;
@@ -86,7 +87,7 @@
 
   /** The start page and the list itself show what is new without it. */
   const bell = $derived(
-    app.news.length > 0 && ![at("/"), at("/quick"), at("/notifications")].includes(page.url.pathname),
+    app.news.length > 0 && !isStart(page.url) && page.url.pathname !== at("/notifications"),
   );
 
   const ERRORS: Record<string, string> = {

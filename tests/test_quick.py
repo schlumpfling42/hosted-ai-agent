@@ -101,3 +101,20 @@ async def test_ends_without_an_answer(agent, model, monkeypatch, stop):
         ("Lamp off", "stopped", "Stopped." if stop else "No answer to: Which lamp?")
     ]
     assert len(model.requests) == 1
+
+
+async def test_a_photo_can_have_a_longer_answer(agent, model):
+    model.replies = ["**The trip is on May 4.**\n\n- Bring lunch", "It was May 4."]
+    photo = await agent.upload("photo.jpg", b"\xff\xd8\x00")
+    chat = await agent.new_chat(quick=True)
+    events = await agent.ask(chat, "What is this?", (photo["id"],))
+    picture, text = model.requests[0]["messages"][-1]["content"]
+    assert picture["image_url"]["url"].startswith("data:image/jpeg;base64,")
+    assert "attached photo" in text["text"]
+    assert events[-1]["note"] == "The trip is on May 4."
+    assert await history(agent) == [("What is this?", "done", "The trip is on May 4.")]
+
+    # The photo comes along when it goes on as a chat.
+    await agent.call("PATCH", f"/api/conversations/{chat}", json={"quick": False})
+    await agent.ask(chat, "When was it?")
+    assert picture in model.requests[1]["messages"][1]["content"]

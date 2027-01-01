@@ -10,6 +10,7 @@
   import { when } from "./format.ts";
   import Icon from "./Icon.svelte";
   import Markdown from "./Markdown.svelte";
+  import { sent } from "./photo.ts";
   import { continueAsChat } from "./quick.ts";
   import ToolCall from "./ToolCall.svelte";
 
@@ -24,6 +25,7 @@
 
   const entry = $derived(list.find((r) => r.id === result.id) ?? result);
   const calls = $derived(chat.items.filter((i) => i.kind === "call"));
+  const photo = $derived(sent(result));
   const answer = $derived(chat.items.findLast((i) => i.kind === "answer"));
 
   $effect(() => {
@@ -37,6 +39,8 @@
   <a href={at(back.path)}>{back.label}</a>
   {#if result.created_at}<time datetime={result.created_at}>{when(result.created_at)}</time>{/if}
 </p>
+
+{#if photo}<img src={photo.preview} alt="What you asked about" />{/if}
 
 {#if chat.busy}
   {#each calls as { call, approval } (call.id)}
@@ -78,6 +82,13 @@
     flex-wrap: wrap;
     gap: 0 1rem;
     margin: 0 0 1rem;
+  }
+  img {
+    display: block;
+    max-width: 100%;
+    max-height: 16rem;
+    margin-bottom: 1rem;
+    border-radius: 12px;
   }
   .working,
   .actions {
