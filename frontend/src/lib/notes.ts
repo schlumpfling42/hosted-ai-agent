@@ -1,7 +1,15 @@
 import { lexer, type Token, type Tokens } from "marked";
 import { api, ApiError, type Note } from "./api.ts";
 
-export const MARKED = { gfm: true, breaks: true };
+/** Reads Markdown. A code block that is marked as Markdown is a section of its own, and not code. */
+export function parse(source: string): Token[] {
+  const tokens = lexer(source, { gfm: true, breaks: true });
+  for (const token of tokens) if (isSection(token)) token.tokens = parse(token.text);
+  return tokens;
+}
+
+export const isSection = (token: Token): token is Tokens.Code & { tokens?: Token[] } =>
+  token.type === "code" && /^(md|markdown)$/i.test(token.lang?.trim() ?? "");
 
 /** Whether the app can open the file instead of only downloading it. */
 export const isNote = (name: string) => /\.(md|markdown)$/i.test(name);
@@ -15,7 +23,7 @@ export function boxes(tokens: Token[]): Tokens.Checkbox[] {
   });
 }
 
-const ticks = (source: string) => boxes(lexer(source, MARKED)).map((box) => box.checked);
+const ticks = (source: string) => boxes(parse(source)).map((box) => box.checked);
 
 const BOX = /^((?:[ \t]|>|[-*+][ \t]|\d+[.)][ \t])*(?:[-*+]|\d+[.)])[ \t]+\[)([ xX])(?=\][ \t])/gm;
 
@@ -85,7 +93,7 @@ export function labels(source: string): { label: string; ticked: boolean }[] {
         ]);
       return "tokens" in token && token.tokens ? items(token.tokens) : [];
     });
-  return items(lexer(source, MARKED)).map((item) => ({
+  return items(parse(source)).map((item) => ({
     label: item.text.split("\n")[0].replace(/^\[[ xX]\]\s+/, ""),
     ticked: item.checked === true,
   }));

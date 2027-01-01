@@ -45,6 +45,7 @@ def test_next_run(timing, after, expected):
 
 def test_first_line():
     assert first_line("\n## **Three** mails matter\n1. The bank") == "Three mails matter"
+    assert first_line("```markdown\n- [ ] Call Ann\n```") == "Call Ann"
 
 
 async def tasks(agent) -> list[dict]:

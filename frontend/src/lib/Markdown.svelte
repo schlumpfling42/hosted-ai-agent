@@ -3,9 +3,9 @@
   shows images as links, so nothing in a message can run code or call another site by itself.
 -->
 <script lang="ts">
-  import { lexer, type Token, type Tokens } from "marked";
+  import type { Token, Tokens } from "marked";
   import CopyButton from "./CopyButton.svelte";
-  import { boxes, MARKED } from "./notes.ts";
+  import { boxes, isSection, parse } from "./notes.ts";
 
   // While the text is still being written, new parts fade in and a cursor marks the end.
   type Props = {
@@ -15,7 +15,7 @@
     tick?: (index: number, ticked: boolean) => void;
   };
   let { source, writing = false, tick }: Props = $props();
-  const tokens = $derived(lexer(source, MARKED));
+  const tokens = $derived(parse(source));
   const order = $derived(new Map(tick ? boxes(tokens).map((box, i) => [box as Token, i]) : []));
 
   const ENTITIES: Record<string, string> = {
@@ -77,6 +77,8 @@
       <svelte:element this={`h${Math.min(token.depth + 1, 4)}`}>
         {@render inline(token.tokens ?? [])}
       </svelte:element>
+    {:else if isSection(token)}
+      <section>{@render blocks(token.tokens ?? [])}</section>
     {:else if token.type === "code"}
       <figure>
         <figcaption>
@@ -153,6 +155,19 @@
     background: var(--accent);
     animation: cursor 1s ease-in-out infinite;
   }
+  section {
+    margin: 0.9rem 0;
+    padding: 0.9rem 1.1rem;
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    background: var(--surface);
+  }
+  section > :global(:first-child) {
+    margin-top: 0;
+  }
+  section > :global(:last-child) {
+    margin-bottom: 0;
+  }
   figure {
     margin: 0.9rem 0;
     overflow: hidden;
@@ -201,8 +216,14 @@
     line-height: 1.3;
     margin: 1.2rem 0 0.4rem;
   }
-  :is(ul, ol) {
+  /* Also inside a page that has its own look for lists. */
+  .markdown :is(ul, ol) {
+    display: block;
+    margin: 0.6rem 0;
     padding-left: 1.5rem;
+  }
+  .markdown ul {
+    list-style: disc;
   }
   li > :global(p) {
     margin: 0.3rem 0;

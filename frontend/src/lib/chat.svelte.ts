@@ -1,6 +1,7 @@
 import { untrack } from "svelte";
 import {
   api,
+  ApiError,
   type Approval,
   type Block,
   type ChatSummary,
@@ -14,13 +15,21 @@ import {
 import { app, type Attachment } from "./app.svelte.ts";
 import { at } from "./at.ts";
 import { describeTool } from "./format.ts";
+import { setTick } from "./notes.ts";
 
 /** Times are the server's clock in seconds. They are only known for runs that were followed live. */
 type Span = { from?: number; to?: number };
 
+/** `stored` is the text that the server has, and where. It is unknown for an answer that has just come in. */
+export type Answer = {
+  kind: "answer";
+  text: string;
+  stored?: { message: string; block: number; text: string };
+};
+
 export type Item =
   | { kind: "user"; blocks: Block[] }
-  | { kind: "answer"; text: string }
+  | Answer
   | ({ kind: "thought"; text: string } & Span)
   | ({ kind: "call"; call: ToolCall; result?: ToolResult; approval?: Approval } & Span)
   | { kind: "notice"; text: string; signIn?: { id: string; label: string } }
@@ -57,6 +66,7 @@ export class Chat {
   #text = "";
   #frame = 0;
   #skew = Infinity;
+  #saving: Promise<unknown> = Promise.resolve();
 
   /** A quick prompt gets one answer, and is then in the history instead of the chat list. */
   constructor(
@@ -81,13 +91,16 @@ export class Chat {
     // A quick prompt has only one run, and what the person answered in it is a message too.
     const start = this.quick ? 0 : messages.findLastIndex((m) => m.role === "user");
     const shown = run_id ? messages.slice(0, start + 1) : messages;
-    for (const { role, blocks } of shown) {
+    for (const { id: message, role, blocks } of shown) {
       if (role === "user") {
         items.push({ kind: "user", blocks });
         continue;
       }
-      for (const block of blocks) {
-        if (block.type === "text") items.push({ kind: "answer", text: block.text });
+      for (const [index, block] of blocks.entries()) {
+        if (block.type === "text") {
+          const { text } = block;
+          items.push({ kind: "answer", text, stored: { message, block: index, text } });
+        }
         if (block.type === "tool_call") items.push({ kind: "call", call: block });
         if (block.type === "tool_result") finishCall(items, block);
       }
@@ -141,6 +154,49 @@ export class Chat {
       await onCreated(created);
     }
     await app.loadChats();
+  }
+
+  /** Ticks a box in an answer. It shows at once, and is saved after the ones before it. */
+  tick(answer: Answer, label: string, index: number, ticked: boolean) {
+    const edit = (text: string) => setTick(text, index, label, ticked);
+    answer.text = edit(answer.text) ?? answer.text;
+    this.#saving = this.#saving.then(async () => {
+      try {
+        for (let tries = 0; ; tries++) {
+          if (!answer.stored || tries) answer.stored = await this.#find(answer);
+          const { message, block, text } = answer.stored;
+          const after = edit(text);
+          if (after === null) break;
+          try {
+            const path = `/api/conversations/${this.id}/messages/${message}/ticks`;
+            await api(path, { method: "PUT", body: { block, before: text, after } });
+            answer.stored = { message, block, text: after };
+            if (tries) answer.text = after; // With what was ticked elsewhere.
+            break;
+          } catch (error) {
+            // Another device may have ticked something else.
+            if (!(error instanceof ApiError && error.status === 409) || tries === 2) throw error;
+          }
+        }
+      } catch (error) {
+        if (answer.stored) answer.text = answer.stored.text;
+        app.fail(error);
+      }
+    });
+  }
+
+  /** Where the server has this answer, and what it looks like there now. */
+  async #find(answer: Answer): Promise<NonNullable<Answer["stored"]>> {
+    const { messages } = await api<Conversation>(`/api/conversations/${this.id}`);
+    const bare = (text: string) => text.replace(/\[[xX]\]/g, "[ ]").trim();
+    for (const { id: message, role, blocks } of messages.toReversed()) {
+      if (role !== "assistant" || (answer.stored && answer.stored.message !== message)) continue;
+      for (const [index, block] of blocks.entries()) {
+        if (block.type === "text" && bare(block.text) === bare(answer.text))
+          return { message, block: index, text: block.text };
+      }
+    }
+    throw new Error("This answer isn't stored, so nothing can be ticked in it.");
   }
 
   async stop() {

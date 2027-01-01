@@ -137,6 +137,10 @@ stay on the "Files" page, and a run that is still going isn't touched.
 
 ### Lists and notes
 
+Any answer can contain a checklist, in a chat, a quick prompt or the result of a scheduled task. Tick things off right in
+the answer. The ticks are stored with it, so you see them on every device, and so does the agent when you go on with the
+chat. For a list that you want to keep and change over time, ask for a file.
+
 Every Markdown file opens in a small panel: one that the agent made in a chat, a quick prompt or a scheduled task, and one
 that you uploaded. Tick things off, add to the list, or press the pencil to edit all of it. Changes are saved at once, and
 the file can still be downloaded.
@@ -145,7 +149,7 @@ The start page has the two that were changed last, and the "Files" page has all 
 can say "Add milk to my groceries list" in any chat.
 
 To get a checklist every morning, say "Every morning at 6, check my mail and calendar, and make a checklist for the day".
-Each run makes a new one, and the old ones stay until you delete them on the "Files" page.
+It is in the result of each run, and goes when you delete the result.
 
 ### Notifications
 

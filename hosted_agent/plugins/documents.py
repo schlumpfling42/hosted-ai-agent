@@ -77,9 +77,10 @@ class DocumentsPlugin(Plugin):
 
     @tool(
         "create_document",
-        "Create a file for the user. Use md for every checklist, to-do list, note, plan or summary: it opens "
-        "in this app, where the user ticks things off and edits it, and it can be downloaded too. Use docx, "
-        "pdf, html, csv or txt only if the user asks for that format or needs it for another program.",
+        "Create a file, if the user asks for a file or for a list or note to keep and change over time. Put "
+        "any other checklist, plan or summary right into your answer as Markdown, where the user can tick "
+        "off each “- [ ] ” line. Use md unless another format is asked for: it opens in this app, and can be "
+        "ticked off, edited and downloaded.",
     )
     async def create_document(self, context: ToolContext, args: CreateDocument) -> ToolResult:
         if args.format == "docx":

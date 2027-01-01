@@ -7,6 +7,7 @@
   import { fly } from "svelte/transition";
   import { api, type Conversation } from "./api.ts";
   import ActivityLine from "./ActivityLine.svelte";
+  import AnswerText from "./AnswerText.svelte";
   import { app } from "./app.svelte.ts";
   import Ask from "./Ask.svelte";
   import { Chat, onScreen } from "./chat.svelte.ts";
@@ -157,8 +158,12 @@
           <button class="ghost" onclick={() => app.act(() => chat.stop())}>Stop</button>
         </div>
       {:else}
-        <div class={["result", { long: photo }]} role="status" in:fly={rise(8)}>
-          {#if last?.kind === "answer"}<Markdown source={last.text} />{/if}
+        <div
+          class={["result", { long: photo || (last?.kind === "answer" && last.text.includes("\n")) }]}
+          role="status"
+          in:fly={rise(8)}
+        >
+          {#if last?.kind === "answer"}<AnswerText {chat} answer={last} />{/if}
           {#if last?.kind === "error"}<p class="error">{last.text}</p>{/if}
         </div>
         {#each calls as { call, result } (call.id)}

@@ -2,6 +2,7 @@
 
 import json
 import logging
+import re
 from datetime import UTC
 from typing import Annotated, Any, Literal
 
@@ -197,6 +198,37 @@ async def change_conversation(
             conversation.quick, conversation.updated_at = False, now()
             conversation.schedule_id, conversation.unread = None, False
     return _summary(request, conversation)
+
+
+class Ticks(BaseModel):
+    block: int = Field(ge=0)
+    before: str
+    after: str
+
+
+def _without_ticks(text: str) -> str:
+    return re.sub(r"\[[xX]\]", "[ ]", text)
+
+
+@router.put("/conversations/{conversation_id}/messages/{message_id}/ticks", status_code=204)
+async def tick_answer(conversation_id: str, message_id: str, body: Ticks, request: Request, me: Me) -> None:
+    """Tick boxes in an answer. They are part of its text, so the agent sees them if the chat goes on."""
+    await _conversation(request, me, conversation_id)
+    if conversation_id in request.app.state.runs.active:
+        raise HTTPException(409, "The agent is still working on this")
+    async with request.app.state.db.session.begin() as session:
+        message = await session.get(Message, message_id, with_for_update=True)
+        if message is None or message.conversation_id != conversation_id or message.role != "assistant":
+            raise HTTPException(404, "Answer not found")
+        blocks = [dict(b) for b in message.blocks]
+        if body.block >= len(blocks) or blocks[body.block]["type"] != "text":
+            raise HTTPException(404, "Answer not found")
+        if blocks[body.block]["text"] != body.before:
+            raise HTTPException(409, "Something else was ticked in the meantime")
+        if _without_ticks(body.before) != _without_ticks(body.after):
+            raise HTTPException(422, "Only boxes can be changed in an answer")
+        blocks[body.block]["text"] = body.after
+        message.blocks = blocks
 
 
 @router.delete("/conversations/{conversation_id}", status_code=204)
