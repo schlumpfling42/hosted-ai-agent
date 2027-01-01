@@ -106,7 +106,7 @@ class NoteService:
             except FileTooLarge:
                 raise NoteError("Your storage is full.") from None
             if conversation_id:
-                await self.files.link(conversation_id, [file.id])
+                await self.files.share(conversation_id, file.id)
             return await self._read(file)
 
     def _changed_at(self, file: StoredFile) -> datetime:

@@ -140,6 +140,14 @@ class FileService:
             for file_id in file_ids:
                 await session.merge(ConversationFile(conversation_id=conversation_id, file_id=file_id))
 
+    async def share(self, conversation_id: str, file_id: str) -> None:
+        """Keep a file for this conversation too. One that is in no conversation any more stays on its own, so
+        that it isn't deleted with a conversation that only changed it."""
+        async with self.db.session() as session:
+            used = await session.scalar(select(exists().where(ConversationFile.file_id == file_id)))
+        if used:
+            await self.link(conversation_id, [file_id])
+
     async def delete(self, user_id: str, file_id: str) -> bool:
         async with self.db.session.begin() as session:
             file = await session.get(StoredFile, file_id)

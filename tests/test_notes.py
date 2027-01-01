@@ -1,3 +1,5 @@
+from hosted_agent.db import StoredFile
+
 from .fakes import call
 from .test_schedules import result, schedule
 
@@ -129,3 +131,17 @@ async def test_a_note_stays_while_another_chat_uses_it(agent, model):
     assert entry["files"] == 1
     await agent.call("DELETE", f"/api/conversations/{second}", 204)
     assert [n["name"] for n in await notes(agent)] == ["mine.md"]
+
+
+async def test_a_note_on_its_own_survives_what_changes_it(agent, model):
+    file = await agent.upload("list.md", b"- [ ] Milk")
+    async with agent.app.state.db.session.begin() as session:
+        # As left behind by a chat that was deleted when files still stayed.
+        (await session.get(StoredFile, file["id"])).origin = "generated"
+    model.replies = [[call("change_note", note_id=file["id"], new_text="- [ ] Eggs")], "Added."]
+    chat = await agent.new_chat(quick=True)
+    await agent.ask(chat, "Add eggs")
+    [entry] = await agent.call("GET", "/api/quick")
+    assert entry["files"] == 0
+    await agent.call("DELETE", f"/api/conversations/{chat}", 204)
+    assert len(await notes(agent)) == 1
