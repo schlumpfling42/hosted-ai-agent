@@ -41,6 +41,10 @@ choices, so that a later change doesn't undo one of them by accident. Dates are 
   and never sees a password.
 - **Home Assistant is a general plugin.** Everything about one particular home is in `config.yaml`, outside the
   repository.
+- **The server decides what was seen, and not each device.** So an answer that was read on the computer disappears from the
+  phone. The server sends a notification only if no page has reported the answer as seen after five seconds, because it
+  can't tell otherwise whether a phone with a sleeping page is being looked at.
+- **Notifications can't be answered directly.** They only open the question, because a yes needs the details on screen.
 - **Speech runs on the own server.** The speech recognition in the browser may send recordings to its maker. It also runs
   on the processor, so the graphics memory stays free for the model.
 - **PostgreSQL in Docker, SQLite outside.** Trying it on a PC needs no database server.

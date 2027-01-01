@@ -18,6 +18,7 @@ from .config import ModelConfig, Settings
 from .connectors import ConnectorService, Notice
 from .db import Conversation, Database, Message, new_id, now
 from .files import ConversationFiles, FileService
+from .notifications import NotificationService
 from .plugins.base import ConnectorTool, NotAllowed, SignInRequired, Tool, ToolError, ToolResult
 from .providers import create_provider
 from .providers.base import (
@@ -47,6 +48,7 @@ logger = logging.getLogger(__name__)
 MAX_RESULT = 100_000
 KEEP_SECONDS = 600
 APPROVAL_SECONDS = 12 * 3600
+NEEDS_YES = "I need your permission to go on."
 DRAFT_STEP = 100  # Characters between two progress events, because every event is kept in memory.
 
 
@@ -78,6 +80,7 @@ class Run:
         self.approvals: dict[str, Approval] = {}
         self.questions: dict[str, asyncio.Future[str]] = {}
         self.asked = 0
+        self.ended_by_person = False
         self.last_text = ""
         self.finished = False
         self.task: asyncio.Task | None = None
@@ -170,6 +173,7 @@ class CallContext(ConversationFiles):
     async def ask(self, note: str) -> None:
         self.limit.reschedule(None)  # The time limit is for the tool, not for the user.
         origin = self._tool.origin and replace(self._tool.origin, every_time=True)
+        await self._service.notifications.ask(self._run.conversation_id, NEEDS_YES)
         allowed = await self._run.ask(self._call, note, origin)
         seconds = self._service.settings.tool_timeout_seconds
         self.limit.reschedule(asyncio.get_running_loop().time() + seconds)
@@ -185,7 +189,9 @@ class RunService:
         files: FileService,
         connectors: ConnectorService,
         tools: dict[str, Tool],
+        notifications: NotificationService,
     ) -> None:
+        self.notifications = notifications
         self.db = db
         self.settings = settings
         self.files = files
@@ -301,11 +307,10 @@ class RunService:
             logger.exception("Could not save the partial answer of run %s", run.id)
         note = error or run.last_text or ("Stopped." if status == "stopped" else "")
         noted = run.quick or run.schedule_id is not None
-        if run.schedule_id:
+        if not run.quick:
             note = first_line(note)
         try:
-            if noted:
-                await self._conclude(run, status, note[:MAX_NOTE])
+            await self._conclude(run, status, note[:MAX_NOTE])
         except Exception:
             logger.exception("Could not save the outcome of run %s", run.id)
         finally:
@@ -316,8 +321,13 @@ class RunService:
     async def _conclude(self, run: Run, status: str, note: str) -> None:
         async with self.db.session.begin() as session:
             if conversation := await session.get(Conversation, run.conversation_id):
-                conversation.outcome, conversation.note = status, note
-                conversation.unread = run.schedule_id is not None
+                conversation.note = note
+                if conversation.quick:
+                    conversation.outcome = status
+                # Saved before the page hears of the end, so that the page can take it back.
+                conversation.unread = not run.ended_by_person
+        if not run.ended_by_person:
+            self.notifications.announce(run.conversation_id)
 
     async def _loop(self, run: Run, model: ModelConfig, system: str, partial: list[str]) -> None:
         provider = self.provider(model)
@@ -380,6 +390,7 @@ class RunService:
                     raise ProviderError("The model declined to answer this.")
                 if turn.stop == "end":
                     if run.quick and is_question(text) and run.asked < MAX_QUESTIONS:
+                        await self.notifications.ask(run.conversation_id, text)
                         answer = [{"type": "text", "text": await run.question(text, [], written=True)}]
                         await self.add_message(run.conversation_id, "user", answer)
                         history.append(HistoryMessage("user", answer))
@@ -445,6 +456,7 @@ class RunService:
             text = "You can't ask anything more. Finish without it, or say in one sentence what was unclear."
             return ToolResult(text, is_error=True)
         asked = Question.model_validate(arguments)
+        await self.notifications.ask(run.conversation_id, asked.question)
         return ToolResult(await run.question(asked.question, asked.options))
 
     async def _allowed(
@@ -463,6 +475,7 @@ class RunService:
                 return True
         if tool.preview:
             note = await tool.preview(call["input"])
+        await self.notifications.ask(run.conversation_id, NEEDS_YES)
         return await run.ask(call, note, tool.origin)
 
     async def _run_tool(

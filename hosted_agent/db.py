@@ -59,6 +59,19 @@ class LoginSession(Base):
     expires_at: Mapped[datetime]
 
 
+class PushSubscription(Base):
+    """Where a browser takes push messages. It ends with the sign-in that it belongs to. See push.py."""
+
+    __tablename__ = "push_subscriptions"
+    login_session_id: Mapped[str] = mapped_column(
+        ForeignKey("login_sessions.id", ondelete="CASCADE"), primary_key=True
+    )
+    endpoint: Mapped[str] = mapped_column(String(1000), unique=True)
+    p256dh: Mapped[str] = mapped_column(String(200))
+    auth: Mapped[str] = mapped_column(String(50))
+    created_at: Mapped[datetime] = mapped_column(default=now)
+
+
 class Schedule(Base):
     """A task that the agent does by itself at set times. See schedules.py."""
 
@@ -94,11 +107,11 @@ class Conversation(Base):
     )
     """The scheduled task that this is a run of."""
     unread: Mapped[bool] = mapped_column(default=False, server_default=false())
-    """Only for a scheduled task: it has ended, and the person hasn't opened the result."""
+    """There is an answer, a result or a question that the person hasn't seen. See notifications.py."""
     outcome: Mapped[str | None] = mapped_column(String(16))
     """Only if `quick`: running, done, stopped or error."""
     note: Mapped[str] = mapped_column(Text, default="", server_default="")
-    """Only if `quick`: what came of it."""
+    """What came of it. In a chat, how the newest answer begins."""
     created_at: Mapped[datetime] = mapped_column(default=now)
     updated_at: Mapped[datetime] = mapped_column(default=now)
 

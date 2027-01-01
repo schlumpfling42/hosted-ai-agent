@@ -10,7 +10,7 @@
   import { app } from "#lib/app.svelte.ts";
   import Ask from "#lib/Ask.svelte";
   import { at } from "#lib/at.ts";
-  import { Chat } from "#lib/chat.svelte.ts";
+  import { Chat, onScreen } from "#lib/chat.svelte.ts";
   import Composer from "#lib/Composer.svelte";
   import Icon from "#lib/Icon.svelte";
   import Markdown from "#lib/Markdown.svelte";
@@ -49,6 +49,8 @@
   $effect(() => {
     if (composer && matchMedia("(hover: hover)").matches) composer.focus();
   });
+
+  $effect(() => onScreen(chat));
 
   // What had the focus is gone when the result appears, so Enter closes the panel then.
   $effect(() => done?.focus());

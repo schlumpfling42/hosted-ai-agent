@@ -29,7 +29,7 @@
         <Icon name={outcome === "done" ? "check" : outcome === "running" ? "bolt" : "close"} size={16} />
       </span>
       <div class="what">
-        <strong>{title}</strong>
+        <strong><a href={at(outcome === "running" ? "/quick" : `/history/${id}`)}>{title}</a></strong>
         {#if outcome === "running"}
           <a href={at("/quick")}>{waiting ? "Waiting for your answer" : "Working on it"}</a>
         {:else}
@@ -100,6 +100,10 @@
   strong {
     display: block;
     font-weight: 600;
+  }
+  strong a:not(:hover) {
+    color: inherit;
+    text-decoration: none;
   }
   p {
     margin: 0;
