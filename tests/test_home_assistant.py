@@ -294,3 +294,31 @@ async def test_settings_choose_the_devices(home):
     assert devices["switch.plug"].line() == "switch.plug | Reading lamp | Study | light | off"
     with pytest.raises(ValidationError):
         HomeAssistantPlugin({"url": home.url, "read-only": []})
+
+
+async def test_names_help_to_understand_speech(make_agent, home):
+    heard = []
+
+    async def transcribe(request):
+        async with request.form() as form:
+            heard.append(form.get("prompt"))
+        return JSONResponse({"text": "hi"})
+
+    async def speak(agent):
+        await agent.call("POST", "/api/speech", content=b"x", headers={"content-type": "audio/webm"})
+
+    speech = Starlette(routes=[Route("/v1/audio/transcriptions", transcribe, methods=["POST"])])
+    async with serve(speech, free_port()) as url:
+        async with make_agent(app=settings(home), speech_base_url=f"{url}/v1") as agent:
+            await speak(agent)
+            agent.app.state.speech.hints.clear()
+            await sign_in(agent, home)
+            await speak(agent)
+            home.states = []
+            await speak(agent)
+            agent.app.state.speech.hints.clear()
+            home.refresh.clear()
+            home.access.clear()
+            await speak(agent)
+    names = "Blinds, Front door, Garage, Plug, Shopping, Kitchen ceiling, Kitchen."
+    assert heard == [None, names, names, None]

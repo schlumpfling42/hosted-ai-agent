@@ -1,5 +1,6 @@
 """Each user's own account at a service that a plugin works with. See AccountPlugin in plugins/base.py."""
 
+import asyncio
 import base64
 import hashlib
 import json
@@ -16,6 +17,7 @@ from .plugins.base import AccountPlugin, Plugin
 
 logger = logging.getLogger(__name__)
 SIGN_IN_SECONDS = 600
+NAMES_SECONDS = 3
 
 
 class SignInError(Exception):
@@ -51,6 +53,18 @@ class PluginAccounts:
             await session.execute(
                 delete(PluginAccount).where(PluginAccount.user_id == user_id, PluginAccount.plugin == plugin)
             )
+
+    async def spoken_names(self, user_id: str) -> list[str]:
+        """What the plugins' services know by name. Raises nothing, because speech works without it too."""
+        names: list[str] = []
+        for name, plugin in self.plugins.items():
+            try:
+                async with asyncio.timeout(NAMES_SECONDS):
+                    if account := await self.get(user_id, name):
+                        names += await plugin.spoken_names(account)
+            except Exception as exc:
+                logger.warning("Plugin %s could not list names: %s", name, type(exc).__name__)
+        return names
 
     async def sign_out(self, user_id: str, plugin: str) -> None:
         account = await self.get(user_id, plugin)

@@ -391,7 +391,7 @@ async def transcribe_speech(request: Request, me: Me) -> dict[str, str]:
     if not audio:
         raise HTTPException(422, "The recording is empty")
     try:
-        return {"text": await speech.transcribe(bytes(audio), mime)}
+        return {"text": await speech.transcribe(me.user.id, bytes(audio), mime)}
     except SpeechError as exc:
         raise HTTPException(502, str(exc)) from exc
 

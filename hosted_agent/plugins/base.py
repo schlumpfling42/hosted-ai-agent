@@ -164,6 +164,10 @@ class AccountPlugin(Plugin):
         """Exchange the code for what the tools need. It is stored encrypted, and must fit in JSON."""
         raise NotImplementedError
 
+    async def spoken_names(self, account: dict[str, Any]) -> list[str]:
+        """Names that the user is likely to say, the most likely first. They help to understand speech."""
+        return []
+
     async def sign_out(self, account: dict[str, Any]) -> None:
         """Tell the service that the account is no longer used, if it wants to know."""
 
