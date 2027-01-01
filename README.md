@@ -110,8 +110,8 @@ How well it guesses depends on the model. Good names in Home Assistant, or under
 
 ### Photos
 
-"Photo" on the start page and in the menu opens the camera. The photo then appears in the same panel as a quick prompt:
-tap a suggestion, or type or say what to do with it. "Ask more about it" asks something else about the same photo, and
+"Photo" on the start page or in a quick prompt opens the camera, and so does the camera button in the menu on a computer.
+The photo then appears in the same panel as a quick prompt: tap a suggestion, or type or say what to do with it. "Ask more about it" asks something else about the same photo, and
 "Continue as a chat" takes it along. "Choose a picture" takes one that you already have.
 
 Until you send something, "Prompt" and "Photo" at the top of the panel switch between the two. What you typed and the

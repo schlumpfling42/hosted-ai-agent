@@ -86,7 +86,7 @@
       await api(`/api/conversations/${id}`, { method: "DELETE" });
       forget(id);
     } finally {
-      await app.loadChats();
+      await app.loadLists();
     }
   }
 

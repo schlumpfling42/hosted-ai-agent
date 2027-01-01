@@ -27,7 +27,7 @@
     files = files.filter((f) => f.id !== file.id);
     try {
       await api(`/api/files/${file.id}`, { method: "DELETE" });
-      await app.loadNotes();
+      await app.loadLists();
     } finally {
       await invalidate("app:files");
     }

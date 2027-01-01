@@ -52,7 +52,7 @@
 
   async function removeResult(id: string) {
     await api(`/api/conversations/${id}`, { method: "DELETE" });
-    await Promise.all([app.loadSchedules(), app.loadNews()]);
+    await app.loadLists();
   }
 
   async function clear() {
@@ -64,7 +64,7 @@
     clearing = false;
     const newest = encodeURIComponent(finished[0].created_at);
     await api(`${path}/results?until=${newest}`, { method: "DELETE" });
-    await Promise.all([app.loadSchedules(), app.loadNews()]);
+    await app.loadLists();
   }
 
   async function remove() {
@@ -74,7 +74,7 @@
       return;
     }
     await api(path, { method: "DELETE" });
-    await app.loadSchedules();
+    await app.loadLists();
   }
 </script>
 

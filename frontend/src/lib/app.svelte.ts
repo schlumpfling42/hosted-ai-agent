@@ -129,26 +129,35 @@ class App {
     }
   };
 
-  loadChats = async () => {
-    this.chats = await api<ChatSummary[]>("/api/conversations");
-  };
+  #asked = new Map<string, number>();
 
-  loadHistory = async () => {
-    this.history = await api<QuickEntry[]>("/api/quick");
-  };
+  /** Leaves out an answer that a newer one is on its way for. It could bring back what was just deleted. */
+  async #load<T>(path: string, show: (answer: T) => unknown) {
+    const turn = (this.#asked.get(path) ?? 0) + 1;
+    this.#asked.set(path, turn);
+    const answer = await api<T>(path);
+    if (this.#asked.get(path) === turn) await show(answer);
+  }
 
-  loadSchedules = async () => {
-    this.schedules = await api<Schedule[]>("/api/schedules");
-  };
+  loadChats = () => this.#load<ChatSummary[]>("/api/conversations", (chats) => (this.chats = chats));
+  loadHistory = () => this.#load<QuickEntry[]>("/api/quick", (entries) => (this.history = entries));
+  loadSchedules = () => this.#load<Schedule[]>("/api/schedules", (schedules) => (this.schedules = schedules));
+  loadNotes = () => this.#load<NoteSummary[]>("/api/notes", (notes) => (this.notes = notes));
+  loadNews = () =>
+    this.#load<News[]>("/api/notifications", (news) => {
+      this.news = news;
+      return tidyNotifications(news.map((n) => n.id));
+    });
 
-  loadNotes = async () => {
-    this.notes = await api<NoteSummary[]>("/api/notes");
-  };
-
-  loadNews = async () => {
-    this.news = await api<News[]>("/api/notifications");
-    await tidyNotifications(this.news.map((n) => n.id));
-  };
+  /** Everything that the start page and the menu show. Call it after deleting something, which can be in several lists. */
+  loadLists = () =>
+    Promise.all([
+      this.loadChats(),
+      this.loadHistory(),
+      this.loadSchedules(),
+      this.loadNotes(),
+      this.loadNews(),
+    ]);
 
   /** Notes that the person has seen what is new in these conversations. Open questions stay in the list. */
   async see(ids: string[]) {

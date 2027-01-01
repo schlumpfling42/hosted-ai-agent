@@ -17,7 +17,7 @@
     try {
       await api(`/api/conversations/${id}`, { method: "DELETE" });
     } finally {
-      await app.loadHistory();
+      await app.loadLists();
     }
   }
 </script>
