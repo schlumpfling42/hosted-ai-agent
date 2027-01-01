@@ -246,3 +246,37 @@ async def test_not_for_people_who_lost_access(agent, model):
     await asyncio.sleep(0.3)
     agent.app.state.settings.dev_login_email = "rico@example.com"
     assert (await tasks(agent))[0]["results"] == []
+
+
+async def test_cleaning_up_results(agent, model):
+    task = await schedule(agent, model)
+    path = f"/api/schedules/{task['id']}"
+    for count in (1, 2, 3):
+        model.replies = [
+            [call("create_document", filename=f"list{count}", format="md", content="- [ ] a")],
+            f"Result {count}.",
+        ]
+        await agent.call("POST", f"{path}/run", 202)
+        await result(agent, count, outcome="done")
+    [task] = await tasks(agent)
+    newest, middle, oldest = task["results"]
+
+    await agent.call("DELETE", f"/api/conversations/{oldest['id']}", 204)
+    # One that began later than what the person saw stays, and so does one that is still going.
+    await agent.call("DELETE", f"{path}/results", 204, params={"until": middle["created_at"]})
+    assert (await result(agent, 1))["id"] == newest["id"]
+    model.hold.clear()
+    model.replies = ["Still going."]
+    started = await agent.call("POST", f"{path}/run", 202)
+    until = {"until": (now() + timedelta(minutes=1)).isoformat()}
+    await agent.call("DELETE", f"{path}/results", 204, params=until)
+    assert (await result(agent, 1, running=True))["id"] == started["conversation_id"]
+    model.hold.set()
+    await result(agent, 1, outcome="done")
+    await agent.call("DELETE", f"{path}/results", 204, params=until)
+    [task] = await tasks(agent)
+    assert task["results"] == [] and task["next_run_at"]
+    assert len(await agent.call("GET", "/api/files")) == 3
+
+    await agent.call("DELETE", f"{path}/results", 422)
+    await agent.call("DELETE", "/api/schedules/nope/results", 404, params=until)

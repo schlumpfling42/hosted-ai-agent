@@ -1,7 +1,8 @@
 <!-- What came of a quick prompt or of one run of a scheduled task, or the run itself while it is still going. -->
 <script lang="ts">
+  import { goto } from "$app/navigation";
   import ActivityLine from "./ActivityLine.svelte";
-  import type { Conversation, QuickEntry } from "./api.ts";
+  import { api, type Conversation, type QuickEntry } from "./api.ts";
   import { app } from "./app.svelte.ts";
   import Ask from "./Ask.svelte";
   import { at } from "./at.ts";
@@ -33,6 +34,12 @@
     return () => shown.close();
   });
   $effect(() => onScreen(chat));
+
+  async function remove() {
+    await api(`/api/conversations/${result.id}`, { method: "DELETE" });
+    await Promise.all([app.loadSchedules(), app.loadHistory(), app.loadNews()]);
+    await goto(at(back.path), { replace: true });
+  }
 </script>
 
 <p class="hint">
@@ -61,12 +68,22 @@
   {#if result?.files?.length}<ToolCall {call} {result} running={false} />{/if}
 {/each}
 
-{#if !chat.busy && chat.items.length}
+{#if !chat.busy}
   <div class="actions">
-    <button onclick={() => app.act(() => continueAsChat(result.id))}>
-      <Icon name="chat" size={18} /> Continue as a chat
-    </button>
+    {#if chat.items.length}
+      <button onclick={() => app.act(() => continueAsChat(result.id))}>
+        <Icon name="chat" size={18} /> Continue as a chat
+      </button>
+    {/if}
     {#if answer}<CopyButton text={answer.text} label="Copy answer" />{/if}
+    <button
+      class="ghost icon delete"
+      aria-label="Delete this result"
+      title="Delete"
+      onclick={() => app.act(remove)}
+    >
+      <Icon name="trash" size={18} />
+    </button>
   </div>
 {/if}
 {#if calls.length}
@@ -106,6 +123,10 @@
     display: flex;
     align-items: center;
     gap: 0.4rem;
+  }
+  .actions .delete {
+    display: grid;
+    margin-left: auto;
   }
   details {
     margin-top: 1.2rem;

@@ -124,6 +124,9 @@ Say what should happen and when, in a quick prompt or a chat: every day, on some
 In the same way, ask the agent to change, pause or delete a task. The "Scheduled" page does all that too, and has the
 results. A pause ends on a date, or when you resume the task. Deleting a task deletes its results.
 
+To clean up, press the trash can next to a result, or "Delete all results" below them. Files and lists that a task made
+stay on the "Files" page, and a run that is still going isn't touched.
+
 - **Times** are in the time zone that your browser had when you set up the task. You can change it under "Edit".
 - **Questions:** nobody is there to say yes, so a task that needs [your permission](#what-the-agent-asks-first) waits for
   up to 12 hours, or until its next run. The start page shows that, and you get a [notification](#notifications). Without a yes, that step isn't done.

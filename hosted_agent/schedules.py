@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, Annotated, Any, Literal, Self
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import AfterValidator, BaseModel, Field, ValidationError, model_validator
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 
 from .config import Settings
 from .db import Conversation, Database, PlainText, Schedule, User, now
@@ -222,6 +222,18 @@ class ScheduleService:
         async with self.db.session.begin() as session:
             if found := await session.get(Schedule, schedule.id):
                 await session.delete(found)
+
+    async def clear(self, schedule: Schedule, until: datetime) -> None:
+        """Delete the results up to this moment. A run that is still going stays, and so do files."""
+        active = [r.conversation_id for r in self.runs.active.values() if r.schedule_id == schedule.id]
+        async with self.db.session.begin() as session:
+            await session.execute(
+                delete(Conversation).where(
+                    Conversation.schedule_id == schedule.id,
+                    Conversation.created_at <= until,
+                    Conversation.id.not_in(active),
+                )
+            )
 
     # --- Running them ---
 
