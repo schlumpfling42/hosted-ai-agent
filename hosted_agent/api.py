@@ -35,6 +35,7 @@ async def get_config(request: Request, me: Me) -> dict[str, Any]:
         "default_model": app.default_model,
         "max_upload_mb": request.app.state.settings.max_upload_mb,
         "voice": request.app.state.speech.enabled,
+        "voice_language": request.app.state.speech.language or "",
         "plugins": [
             {"name": p.name, "tools": [{"name": t.name, "description": t.description} for t in p.tools()]}
             for p in request.app.state.plugins

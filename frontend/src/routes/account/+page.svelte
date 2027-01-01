@@ -7,6 +7,7 @@
   import { at } from "#lib/at.ts";
   import { browserName, when } from "#lib/format.ts";
   import { quick, shuffle } from "#lib/motion.ts";
+  import { phoneListens } from "#lib/phone-speech.ts";
   import Panel from "#lib/Panel.svelte";
   import Row from "#lib/Row.svelte";
   import type { PageProps } from "./$types";
@@ -43,6 +44,23 @@
         </span>
       </span>
     </label>
+    {#if phoneListens}
+      <label>
+        <input
+          type="checkbox"
+          role="switch"
+          checked={app.phoneSpeech}
+          onchange={(event) => app.setPhoneSpeech(event.currentTarget.checked)}
+        />
+        <span>
+          <strong>Use this phone's speech recognition</strong>
+          <span class="hint">
+            The phone may send what you say to Google. If it can't understand speech, your own server does it.
+            This applies to this browser.
+          </span>
+        </span>
+      </label>
+    {/if}
     <h2>Sign-ins</h2>
   {/if}
   <ul>
@@ -74,6 +92,9 @@
     background: var(--surface);
     border: 1px solid var(--line);
     border-radius: 16px;
+  }
+  label + label {
+    margin-top: 0.6rem;
   }
   input {
     flex: none;

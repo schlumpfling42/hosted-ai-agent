@@ -1,5 +1,6 @@
 import { transcribe } from "./api.ts";
 import { PauseDetector } from "./pause.ts";
+import { listenOnPhone, phoneListens, PhoneUnavailable } from "./phone-speech.ts";
 
 // Chrome and Firefox record the first, Safari the second.
 const FORMATS = ["audio/webm;codecs=opus", "audio/mp4"];
@@ -72,11 +73,15 @@ class Part {
   }
 }
 
+let phoneWorks = phoneListens;
+
 /** Records one message at a time, and turns it into text. */
 export class Voice {
   state = $state<"off" | "starting" | "listening" | "writing">("off");
   /** How loud it is right now, from 0 to 1. */
   level = $state(0);
+  /** The phone failed after someone began to speak, so they have to say it again. */
+  again = $state(false);
   #cancel: AbortController | null = null;
   #finish: (() => void) | null = null;
 
@@ -92,13 +97,18 @@ export class Voice {
   /**
    * Resolves with what was said, or with an empty string after a cancel. `onText` gets the text so far while someone
    * still speaks, and later words can change it. With it, people get more time to think.
+   *
+   * With `phone`, the phone itself listens, in that language. If it can't, the speech server does.
    */
-  async listen(onText?: (text: string) => void): Promise<string> {
+  async listen(onText?: (text: string) => void, phone?: { language: string }): Promise<string> {
     if (this.state !== "off") return "";
     const { signal } = (this.#cancel = new AbortController());
     this.state = "starting";
+    this.again = false;
     try {
-      const text = await this.#record(signal, onText);
+      const text =
+        (phone && phoneWorks ? await this.#askPhone(signal, phone.language, onText) : null) ??
+        (await this.#record(signal, onText));
       if (signal.aborted) return "";
       if (!text) throw new Error("I didn't hear anything. Try again a little closer to the microphone.");
       return text;
@@ -107,6 +117,34 @@ export class Voice {
       throw error;
     } finally {
       this.state = "off";
+    }
+  }
+
+  /** Returns null if the speech server has to do it. */
+  async #askPhone(signal: AbortSignal, language: string, onText?: (text: string) => void) {
+    try {
+      return await listenOnPhone({
+        language,
+        signal,
+        onText,
+        onStart: (finish) => {
+          this.state = "listening";
+          this.level = 0.3; // The phone doesn't tell how loud it is.
+          this.#finish = () => {
+            this.state = "writing";
+            finish();
+          };
+        },
+      });
+    } catch (error) {
+      if (!(error instanceof PhoneUnavailable)) throw error;
+      if (error.lasting) phoneWorks = false;
+      this.again = this.state !== "starting";
+      this.state = "starting";
+      return null;
+    } finally {
+      this.#finish = null;
+      this.level = 0;
     }
   }
 

@@ -106,7 +106,12 @@ export type Connector = {
   allowed_tools: string[];
 };
 
-export type Config = { models: { id: string; label: string }[]; default_model: string; voice: boolean };
+export type Config = {
+  models: { id: string; label: string }[];
+  default_model: string;
+  voice: boolean;
+  voice_language: string;
+};
 export type LoginSession = { id: string; user_agent: string; current: boolean; last_seen_at: string };
 
 export class ApiError extends Error {

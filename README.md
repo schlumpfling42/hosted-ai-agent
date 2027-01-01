@@ -74,7 +74,11 @@ your words are added to it and nothing is sent. To check every message first, sw
 on the Account page. Your words then appear while you speak, and wait for you to correct and send them. The agent still asks on the screen before
 [risky actions](#what-the-agent-asks-first), and speech can't answer that question.
 
-Recordings go only to the speech server, and the agent doesn't store them. Browsers allow the
+On Android, "Use this phone's speech recognition" on the Account page lets the phone listen instead. It takes no work
+from your server, but the phone may send the audio to Google, and it doesn't know the names of your devices. If the
+phone can't do it, the speech server takes over.
+
+Otherwise recordings go only to the speech server, and the agent doesn't store them. Browsers allow the
 microphone only on `https` addresses and on localhost.
 
 If it often gets words wrong:
