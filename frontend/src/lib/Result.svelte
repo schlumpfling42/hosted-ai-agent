@@ -2,15 +2,15 @@
 <script lang="ts">
   import { goto } from "$app/navigation";
   import ActivityLine from "./ActivityLine.svelte";
+  import AnswerText from "./AnswerText.svelte";
   import { api, type Conversation, type QuickEntry } from "./api.ts";
   import { app } from "./app.svelte.ts";
   import Ask from "./Ask.svelte";
   import { at } from "./at.ts";
-  import { onScreen, type Chat } from "./chat.svelte.ts";
+  import { onScreen, type Answer, type Chat } from "./chat.svelte.ts";
   import CopyButton from "./CopyButton.svelte";
   import { when } from "./format.ts";
   import Icon from "./Icon.svelte";
-  import Markdown from "./Markdown.svelte";
   import { sent } from "./photo.ts";
   import { continueAsChat } from "./quick.ts";
   import ToolCall from "./ToolCall.svelte";
@@ -27,7 +27,7 @@
   const entry = $derived(list.find((r) => r.id === result.id) ?? result);
   const calls = $derived(chat.items.filter((i) => i.kind === "call"));
   const photo = $derived(sent(result));
-  const answer = $derived(chat.items.findLast((i) => i.kind === "answer"));
+  const answer = $derived(chat.items.findLast((i): i is Answer => i.kind === "answer"));
 
   $effect(() => {
     const shown = chat;
@@ -62,7 +62,7 @@
 {/if}
 
 {#if answer}
-  <Markdown source={answer.text} />
+  <AnswerText {chat} {answer} />
 {/if}
 {#each calls as { call, result } (call.id)}
   {#if result?.files?.length}<ToolCall {call} {result} running={false} />{/if}

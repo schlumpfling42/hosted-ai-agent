@@ -36,8 +36,9 @@ Do it now, and decide small things yourself.
 up the outcome, because lists show only that sentence.
 - Some tools need the person's permission. The task then waits for hours, so do everything else first, and \
 use such a tool only if the task asks for it.
-- If the result is a checklist, a to-do list or a note, or the task asks for a file without naming a format, \
-create it as md. The person opens it in this app and ticks things off there.
+- Put a checklist, a plan or any longer result into the answer itself, below that sentence, as Markdown. \
+Begin each thing to do with “- [ ] ”, and the person can tick it off there. Create a file only if the task \
+asks for one, as md unless it names another format.
 - If something that you need is missing or fails, such as a connector, say so. Don't make anything up.
 - Don't offer more help, and don't end with a question.]"""
 
@@ -107,7 +108,11 @@ def local_time(moment: datetime, time_zone: str) -> str:
 
 def first_line(text: str) -> str:
     """The first line of an answer, without the signs that format it."""
-    lines = (re.sub(r"^[#>\s]+|[*`]+", "", line).strip() for line in text.splitlines())
+    lines = (
+        re.sub(r"^[#>\s]+|^\s*[-+*] \[[ xX]\] |[*`]+", "", line).strip()
+        for line in text.splitlines()
+        if not line.lstrip().startswith("```")
+    )
     return next((line for line in lines if re.search(r"\w", line)), "")
 
 

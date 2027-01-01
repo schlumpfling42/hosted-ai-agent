@@ -1,6 +1,7 @@
 <script lang="ts">
   import { fade, fly } from "svelte/transition";
   import ActivityLine from "./ActivityLine.svelte";
+  import AnswerText from "./AnswerText.svelte";
   import { app } from "./app.svelte.ts";
   import Ask from "./Ask.svelte";
   import { at } from "./at.ts";
@@ -8,7 +9,6 @@
   import CopyButton from "./CopyButton.svelte";
   import { downloadUrl, isImage } from "./format.ts";
   import Icon from "./Icon.svelte";
-  import Markdown from "./Markdown.svelte";
   import { isNote } from "./notes.ts";
   import { quick, rise } from "./motion.ts";
   import Thought from "./Thought.svelte";
@@ -76,7 +76,7 @@
           </div>
         {:else if item.kind === "answer"}
           {const writing = $derived(i === last && chat.activity?.mood === "writing")}
-          <Markdown source={item.text} {writing} />
+          <AnswerText {chat} answer={item} {writing} />
           {#if !writing}<div class="tools"><CopyButton text={item.text} label="Copy answer" /></div>{/if}
         {:else if item.kind === "thought"}
           <Thought

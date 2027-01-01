@@ -24,7 +24,9 @@ Also ask if several things fit.
 INSTRUCTIONS = f"""\
 {_RULES}
 - End with one short sentence that says what you did or found, with the real names. It is kept as a note in \
-a list. Don't offer more help, and don't end with a question.]"""
+a list. Only if the person wants a list or a text from you, put it below that sentence as Markdown, and \
+begin each thing to do with “- [ ] ”, so that they can tick it off there.
+- Don't offer more help, and don't end with a question.]"""
 
 PHOTO_INSTRUCTIONS = f"""\
 {_RULES}

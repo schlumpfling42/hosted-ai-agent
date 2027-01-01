@@ -64,3 +64,11 @@ test("adds and removes lines while editing", () => {
   expect(fromLines(lines)).toBe("# A\n- [x] One\n- [ ] New\n");
   expect(fromLines(toLines(""))).toBe("");
 });
+
+test("ticks inside a Markdown section of an answer, and not in code", () => {
+  const answer =
+    "Here:\n\n```markdown\n# A\n- [ ] One\n- [ ] Two\n```\n\n```\n- [ ] code\n```\n- [ ] Three\n";
+  expect(labels(answer).map((l) => l.label)).toEqual(["One", "Two", "Three"]);
+  expect(toggle(answer, 1)).toBe(answer.replace("[ ] Two", "[x] Two"));
+  expect(toggle(answer, 2)).toBe(answer.replace("[ ] Three", "[x] Three"));
+});

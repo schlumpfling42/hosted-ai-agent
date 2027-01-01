@@ -16,7 +16,7 @@ async def test_a_scheduled_checklist_opens_in_the_app(agent, model):
     [task] = await agent.call("GET", "/api/schedules")
     await agent.call("POST", f"/api/schedules/{task['id']}/run", 202)
     await result(agent, outcome="done")
-    assert "ticks things off" in str(model.requests[-2]["messages"][-1])
+    assert "can tick it off" in str(model.requests[-2]["messages"][-1])
 
     [listed] = await notes(agent)
     assert (listed["title"], listed["done"], listed["open"], listed["next"]) == (
@@ -79,3 +79,28 @@ async def test_notes_are_private_and_limited(make_agent):
         body = {"text": "x" * 2000, "version": note["version"]}
         await agent.call("PUT", f"/api/notes/{file['id']}", 422, json=body)
         assert (await agent.call("GET", f"/api/notes/{file['id']}"))["text"] == "hi"
+
+
+async def test_boxes_in_an_answer_stay_ticked(agent, model):
+    answer = "Two things today.\n\n```markdown\n- [ ] Call Ann\n- [ ] Pay the bill\n```"
+    model.replies = [answer]
+    chat = await agent.new_chat(quick=True)
+    assert (await agent.ask(chat, "What is there to do?"))[-1]["note"] == "Two things today."
+    message = (await agent.call("GET", f"/api/conversations/{chat}"))["messages"][-1]
+    path = f"/api/conversations/{chat}/messages/{message['id']}/ticks"
+    ticked = answer.replace("[ ] Call", "[x] Call")
+    body = {"block": 0, "before": answer, "after": ticked}
+    await agent.call("PUT", path, 422, json={**body, "after": ticked.replace("Ann", "Bob")})
+    await agent.call("PUT", path, 404, json={**body, "block": 7})
+    await agent.call("PUT", path, 204, json=body)
+    await agent.call("PUT", path, 409, json=body)
+    stored = await agent.call("GET", f"/api/conversations/{chat}")
+    assert stored["messages"][-1]["blocks"][0]["text"] == ticked
+    other = await agent.new_chat()
+    await agent.call("PUT", f"/api/conversations/{other}/messages/{message['id']}/ticks", 404, json=body)
+
+    # The agent knows what is done when the chat goes on.
+    await agent.call("PATCH", f"/api/conversations/{chat}", json={"quick": False})
+    model.replies = ["The bill."]
+    await agent.ask(chat, "What is left?")
+    assert "[x] Call Ann" in str(model.requests[-1]["messages"])

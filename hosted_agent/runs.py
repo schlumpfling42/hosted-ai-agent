@@ -310,8 +310,7 @@ class RunService:
             logger.exception("Could not save the partial answer of run %s", run.id)
         note = error or run.last_text or ("Stopped." if status == "stopped" else "")
         noted = run.quick or run.schedule_id is not None
-        if not run.quick or run.photo:
-            note = first_line(note)
+        note = first_line(note)
         try:
             await self._conclude(run, status, note[:MAX_NOTE])
         except Exception:
