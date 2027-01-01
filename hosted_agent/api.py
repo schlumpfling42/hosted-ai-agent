@@ -41,10 +41,6 @@ async def get_config(request: Request, me: Me) -> dict[str, Any]:
         "voice": request.app.state.speech.enabled,
         "voice_language": request.app.state.speech.language or "",
         "push_key": request.app.state.notifications.sender.key,
-        "plugins": [
-            {"name": p.name, "tools": [{"name": t.name, "description": t.description} for t in p.tools()]}
-            for p in request.app.state.plugins
-        ],
     }
 
 
@@ -594,8 +590,8 @@ def _file(f: StoredFile) -> dict[str, Any]:
 
 
 @router.get("/files")
-async def list_files(request: Request, me: Me, conversation_id: str | None = None) -> list[dict[str, Any]]:
-    return [_file(f) for f in await request.app.state.files.list_for(me.user.id, conversation_id)]
+async def list_files(request: Request, me: Me) -> list[dict[str, Any]]:
+    return [_file(f) for f in await request.app.state.files.list_for(me.user.id)]
 
 
 @router.post("/files", status_code=201)

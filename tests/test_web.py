@@ -50,11 +50,13 @@ async def test_the_agent_searches(make_agent, model, searxng):
     assert searxng.queries[0] | {"q": "fado", "format": "json", "time_range": "month"} == searxng.queries[0]
 
 
-async def test_no_search_without_an_address(make_agent, monkeypatch):
+async def test_no_search_without_an_address(make_agent, model, monkeypatch):
     monkeypatch.delenv("SEARXNG_URL", raising=False)
+    model.replies = ["Hello."]
     async with make_agent() as agent:
-        plugins = (await agent.call("GET", "/api/config"))["plugins"]
-    assert next(p for p in plugins if p["name"] == "web")["tools"] == []
+        await agent.ask(await agent.new_chat(), "Hello")
+    offered = {t["function"]["name"] for t in model.requests[0]["tools"]}
+    assert "create_document" in offered and "web_search" not in offered
 
 
 async def test_search_failures_are_explained(searxng):

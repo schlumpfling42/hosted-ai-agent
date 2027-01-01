@@ -183,7 +183,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     app = FastAPI(title="Hosted AI agent", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
     state = app.state
-    state.settings, state.db, state.files, state.plugins = settings, db, files, plugins
+    state.settings, state.db, state.files = settings, db, files
     state.connectors, state.runs, state.google = connectors, runs, auth.google_client(settings)
     state.speech, state.schedules, state.notifications = speech, schedules, notifications
     state.notes = notes

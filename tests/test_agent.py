@@ -60,7 +60,7 @@ async def test_tools_run_and_generated_files_download(agent, model):
 
     results = [m for m in model.requests[1]["messages"] if m["role"] == "tool"]
     assert [m["tool_call_id"] for m in results] == ["a", "b"]
-    listed = await agent.call("GET", "/api/files", params={"conversation_id": chat})
+    listed = await agent.call("GET", "/api/files")
     assert {f["origin"] for f in listed} == {"generated"}
 
 
