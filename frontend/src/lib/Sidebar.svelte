@@ -33,11 +33,14 @@
     "/scheduled": app.news.filter((n) => n.kind === "scheduled").length,
   });
 
-  const PAGES: { path: string; icon: IconName; label: string }[] = [
+  type Page = { path: string; icon: IconName; label: string };
+  const PAGES: Page[] = [
     { path: "/notifications", icon: "bell", label: "Notifications" },
     { path: "/scheduled", icon: "clock", label: "Scheduled" },
     { path: "/history", icon: "history", label: "History" },
     { path: "/files", icon: "file", label: "Files" },
+  ];
+  const SETTINGS: Page[] = [
     { path: "/connectors", icon: "plug", label: "Connectors" },
     { path: "/account", icon: "person", label: "Account" },
   ];
@@ -58,23 +61,38 @@
 
 <svelte:window {onkeydown} />
 
-<a class="brand" href={at("/")} aria-label="Agent, start page"><Bot size={30} /> Agent</a>
-<a class="row home" href={at("/")} aria-current={current("/")}><Icon name="home" /> <span>Home</span></a>
-<a class="button primary" href={at("/quick")}><Icon name="bolt" /> Quick prompt</a>
-<a class="button new" href={at("/new")}><Icon name="plus" /> New chat</a>
-<label class="search">
-  <Icon name="search" size={17} />
-  <input
-    type="search"
-    placeholder="Find a chat"
-    aria-label="Find a chat"
-    aria-keyshortcuts="Control+K"
-    bind:value={filter}
-    bind:this={search}
-  />
-</label>
+{#snippet link({ path, icon, label }: Page)}
+  <a class="row" href={at(path)} aria-current={current(path)}>
+    <Icon name={icon} /> <span>{label}</span>
+    {#if counts[path]}<em>{counts[path]} new</em>{/if}
+  </a>
+{/snippet}
 
-<ul>
+<!-- On a phone, the bar at the bottom opens either the part with the chats or the one with everything else. -->
+<div class="wide">
+  <a class="brand" href={at("/")} aria-label="Agent, start page"><Bot size={24} /> Agent</a>
+  <a class="button primary" href={at("/quick")}><Icon name="bolt" /> Quick prompt</a>
+  {@render link({ path: "/", icon: "home", label: "Home" })}
+</div>
+<div class="more">
+  {#each PAGES as entry (entry.path)}{@render link(entry)}{/each}
+</div>
+<div class="chats find">
+  <label class="search">
+    <Icon name="search" size={17} />
+    <input
+      type="search"
+      placeholder="Find a chat"
+      aria-label="Find a chat"
+      aria-keyshortcuts="Control+K"
+      bind:value={filter}
+      bind:this={search}
+    />
+  </label>
+  <a class="button icon" href={at("/new")} aria-label="New chat" title="New chat"><Icon name="plus" /></a>
+</div>
+
+<ul class="chats">
   {#each rows as { key, heading, chat } (key)}
     <li transition:slide={quick()} animate:flip={shuffle()}>
       {#if chat}
@@ -97,60 +115,65 @@
   {/each}
 </ul>
 
-{#each PAGES as { path, icon, label } (path)}
-  <a class="row" href={at(path)} aria-current={current(path)}>
-    <Icon name={icon} /> <span>{label}</span>
-    {#if counts[path]}<em>{counts[path]} new</em>{/if}
-  </a>
-{/each}
-{#if app.installPrompt}
-  <button class="ghost row install" onclick={() => app.act(() => app.install())}>
-    <Icon name="download" /> Install app
-  </button>
-{/if}
-<div class="themes" role="group" aria-label="Colours">
-  {#each THEMES as { theme, icon, label } (theme)}
-    <button
-      class="ghost"
-      aria-label={label}
-      title={label}
-      aria-pressed={app.theme === theme}
-      onclick={() => app.setTheme(theme)}
-    >
-      <Icon name={icon} size={17} />
+<div class="more">
+  {#each SETTINGS as entry (entry.path)}{@render link(entry)}{/each}
+  {#if app.installPrompt}
+    <button class="ghost row install" onclick={() => app.act(() => app.install())}>
+      <Icon name="download" /> Install app
     </button>
-  {/each}
+  {/if}
+  <div class="themes" role="group" aria-label="Colours">
+    {#each THEMES as { theme, icon, label } (theme)}
+      <button
+        class="ghost"
+        aria-label={label}
+        title={label}
+        aria-pressed={app.theme === theme}
+        onclick={() => app.setTheme(theme)}
+      >
+        <Icon name={icon} size={17} />
+      </button>
+    {/each}
+  </div>
 </div>
 
 <style>
+  /* The icons and words of all rows stand in two columns, and the brand keeps to them. */
   .brand {
     display: flex;
     align-items: center;
-    gap: 0.6rem;
-    padding: 0.4rem 0.5rem 0.7rem;
+    gap: 0.5rem;
+    height: 2.4rem;
+    margin-bottom: 0.7rem;
+    padding: 0 0.6rem;
     font: 700 1.25rem var(--display);
     color: inherit;
     text-decoration: none;
   }
-  .row.home {
-    margin-bottom: 0.5rem;
-  }
-  .new {
-    margin-top: 0.4rem;
-  }
-  .primary,
-  .new {
+  .primary {
     display: flex;
     align-items: center;
-    justify-content: center;
-    gap: 0.4rem;
+    gap: 0.6rem;
+    margin-bottom: 0.5rem;
+    padding-inline: calc(0.7rem - 1px);
     font-weight: 600;
+  }
+  .wide,
+  .more {
+    display: grid;
+    gap: 0.15rem;
+  }
+  .find {
+    display: flex;
+    gap: 0.4rem;
+    margin: 0.6rem 0 0.2rem;
   }
   .search {
     display: flex;
     align-items: center;
-    gap: 0.5rem;
-    margin: 0.4rem 0;
+    flex: 1;
+    gap: 0.6rem;
+    min-width: 0;
     padding: 0 0.7rem;
     color: var(--muted);
     border-radius: 11px;
@@ -231,6 +254,17 @@
   .running {
     background: var(--warm);
     animation: pulse 1.1s ease-in-out infinite;
+  }
+  @media (max-width: 760px) {
+    .wide {
+      display: none;
+    }
+    .find {
+      margin-top: 0;
+    }
+    .row {
+      min-height: 3rem;
+    }
   }
   @keyframes pulse {
     50% {

@@ -3,21 +3,27 @@
   import "@fontsource-variable/instrument-sans";
   import "../app.css";
   import { fade, fly } from "svelte/transition";
-  import { afterNavigate, goto, onNavigate } from "$app/navigation";
+  import { goto, onNavigate } from "$app/navigation";
   import { page } from "$app/state";
   import { prefersReducedMotion } from "svelte/motion";
   import { app } from "#lib/app.svelte.ts";
   import { at } from "#lib/at.ts";
   import Bot from "#lib/Bot.svelte";
-  import Icon from "#lib/Icon.svelte";
   import { quick, rise } from "#lib/motion.ts";
   import { push } from "#lib/push.svelte.ts";
   import Sidebar from "#lib/Sidebar.svelte";
+  import TabBar from "#lib/TabBar.svelte";
   import type { LayoutProps } from "./$types";
 
   let { children }: LayoutProps = $props();
-  let open = $state(false);
-  afterNavigate(() => (open = false));
+  /** On a larger screen all of the menu is always there. */
+  const open = $derived(page.state.menu);
+  /** Stays on screen while the menu slides away. */
+  let part = $state<typeof open>();
+  $effect(() => {
+    if (open) part = open;
+  });
+  const closeMenu = () => open && history.back();
 
   const isChat = (url?: URL) => url?.pathname === at("/new") || url?.pathname.startsWith(at("/chat/"));
   const isStart = (url?: { pathname: string }) =>
@@ -87,11 +93,6 @@
     });
   });
 
-  /** The start page and the list itself show what is new without it. */
-  const bell = $derived(
-    app.news.length > 0 && !isStart(page.url) && page.url.pathname !== at("/notifications"),
-  );
-
   const ERRORS: Record<string, string> = {
     not_allowed: "That Google account isn't allowed to use this service.",
     sign_in_failed: "The Google sign-in didn't finish. Please try again.",
@@ -102,6 +103,7 @@
 </script>
 
 <svelte:window
+  onkeydown={(event) => event.key === "Escape" && closeMenu()}
   onbeforeinstallprompt={(event: Event) => {
     event.preventDefault();
     app.installPrompt = event as typeof app.installPrompt;
@@ -125,34 +127,17 @@
   </main>
 {:else}
   <div class="app">
-    <nav class={{ open }} aria-label="Main"><Sidebar /></nav>
+    <nav class={["menu", part, { open }]} aria-label="Main" data-sveltekit-replacestate={open && ""}>
+      <Sidebar />
+    </nav>
     {#if open}
-      <button class="scrim" aria-label="Close menu" onclick={() => (open = false)} transition:fade={quick()}
-      ></button>
+      <button class="scrim" aria-label="Close menu" onclick={closeMenu} transition:fade={quick()}></button>
     {/if}
-    <main class={{ working, bell }}>
-      <button class="ghost icon toggle" aria-label="Menu" aria-expanded={open} onclick={() => (open = !open)}>
-        <Icon name="menu" />
-      </button>
-      {#if !isStart(page.url)}
-        <a class="button ghost icon home" href={at("/")} aria-label="Home" title="Home">
-          <Icon name="home" />
-        </a>
-      {/if}
-      {#if bell}
-        <a
-          class="button ghost icon news"
-          href={at("/notifications")}
-          aria-label="{app.news.length} new notifications"
-          transition:fade={quick()}
-        >
-          <Icon name="bell" />
-          <span class={{ asks: app.news[0].waiting }}>{app.news.length}</span>
-        </a>
-      {/if}
+    <main class={{ working }}>
       {#if error}<p class="banner error" role="alert">{error}</p>{/if}
       {@render children()}
     </main>
+    <TabBar />
   </div>
 {/if}
 
@@ -212,7 +197,7 @@
     height: 100dvh;
     overflow: clip; /* Unlike hidden, nothing can scroll it by accident. */
   }
-  nav {
+  .menu {
     display: flex;
     flex-direction: column;
     gap: 0.15rem;
@@ -251,26 +236,8 @@
       transform: translate(6%, 5%) rotate(9deg);
     }
   }
-  .toggle,
-  .home,
-  .news,
   .scrim {
     display: none;
-  }
-  .news span {
-    position: absolute;
-    top: 0.1rem;
-    right: 0.05rem;
-    min-width: 1.15rem;
-    padding: 0 0.3rem;
-    font: 700 0.72rem/1.15rem var(--body);
-    text-align: center;
-    color: var(--on-accent);
-    border-radius: 99px;
-    background: var(--accent);
-  }
-  .news .asks {
-    background: var(--warm);
   }
   .banner {
     margin: 0;
@@ -316,54 +283,36 @@
 
   @media (max-width: 760px) {
     .app {
-      grid-template-columns: minmax(0, 1fr);
+      --edge: 0px; /* The bar keeps clear of the edge of the screen for the whole page. */
+      --bar: calc(3.7rem + env(safe-area-inset-bottom));
+      grid-template: minmax(0, 1fr) auto / minmax(0, 1fr);
     }
-    .toggle {
-      display: grid;
-      position: absolute;
-      top: 0.55rem;
-      left: 0.6rem;
-      z-index: 2;
-    }
-    .home {
-      display: grid;
-      position: absolute;
-      top: 0.55rem;
-      left: 3.1rem;
-      z-index: 2;
-      color: inherit;
-    }
-    /* The menu is out of sight here, so the page itself has to say that something is new. */
-    .news {
-      display: grid;
-      position: absolute;
-      top: 0.55rem;
-      right: 0.6rem;
-      z-index: 2;
-      color: inherit;
-    }
-    /* Leaves room for the menu and home buttons and the bell. */
-    main > :global(header) {
-      padding-left: 6.2rem;
-    }
-    main.bell > :global(header) {
-      padding-right: 3.5rem;
-    }
-    nav {
+    /* It comes up from the bar, where the thumb already is. */
+    .menu {
       position: fixed;
-      inset: 0 auto 0 0;
+      inset: auto 0 var(--bar);
       z-index: 9;
-      width: min(19rem, 84vw);
+      max-height: 75dvh;
+      overflow-y: auto;
+      padding: 0.9rem;
       visibility: hidden;
-      transform: translateX(-100%);
+      transform: translateY(100%);
+      border-top: 1px solid var(--line);
+      border-radius: 26px 26px 0 0;
       transition:
         transform 0.28s cubic-bezier(0.2, 0.8, 0.3, 1),
         visibility 0.28s;
     }
-    nav.open {
+    .menu.open {
       visibility: visible;
       transform: none;
-      box-shadow: var(--shadow);
+    }
+    .menu:not(.chats) > :global(.chats),
+    .menu:not(.more) > :global(.more) {
+      display: none;
+    }
+    .toast {
+      bottom: 11rem;
     }
     .scrim {
       display: block;

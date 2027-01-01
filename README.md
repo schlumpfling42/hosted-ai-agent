@@ -150,9 +150,9 @@ Each run makes a new one, and the old ones stay until you delete them on the "Fi
 ### Notifications
 
 The app keeps track of what you haven't seen: answers in chats, results of quick prompts and scheduled tasks, and
-questions that the agent waits with. They are at the top of the start page and on the "Notifications" page. On a phone, a
-bell with their number appears on every other page. Something counts as seen once it was on the screen of any of your
-devices, or when you press its check mark.
+questions that the agent waits with. They are at the top of the start page and on the "Notifications" page. On a phone,
+their number is on the Home button at the bottom of every page. Something counts as seen once it was on the screen of
+any of your devices, or when you press its check mark.
 
 To be told while the app is closed, press "Turn on" on the start page, or use the switch on the "Notifications" page. Do
 this on each device. A test notification arrives at once. From then on you get one whenever something new isn't on a
