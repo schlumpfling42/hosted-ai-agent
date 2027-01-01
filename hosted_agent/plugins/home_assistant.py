@@ -461,9 +461,14 @@ class HomeAssistantPlugin(AccountPlugin):
 
     async def spoken_names(self, account: dict[str, Any]) -> list[str]:
         devices = await self._devices(account)
-        controlled = {domain for uses in ACTIONS.values() for domain in uses} - {"automation", "button"}
+        # Names such as "Turn off front light" sound like commands. As hints, they make the model repeat them.
+        commands = {"automation", "script", "scene", "button", "input_button"}
+        controlled = {domain for uses in ACTIONS.values() for domain in uses} - commands
         # What people control comes first. A home can have hundreds of sensors.
-        ordered = sorted(devices.values(), key=lambda d: (d.domain not in controlled, d.area, d.name))
+        ordered = sorted(
+            (d for d in devices.values() if d.domain not in commands),
+            key=lambda d: (d.domain not in controlled, d.area, d.name),
+        )
         # A name that is only an id, such as sensor.0x12ab, is not what people say.
         return [name for d in ordered for name in (d.name, d.area) if name and name != d.id]
 
