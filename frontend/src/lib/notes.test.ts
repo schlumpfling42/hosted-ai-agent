@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { addItem, isNote, labels, setTick, toggle } from "./notes.ts";
+import { addItem, fromLines, isNote, labels, nextLine, setTick, toggle, toLines } from "./notes.ts";
 
 const LIST = [
   "# Today",
@@ -42,4 +42,25 @@ test("adds to the end of the list", () => {
 
 test("knows which files it can open", () => {
   expect(["a.md", "B.MD", "a.txt", "md"].map(isNote)).toEqual([true, true, false, false]);
+});
+
+test("takes a note apart for editing and puts it together again unchanged", () => {
+  const source = `${LIST}\n\n**Later**\n1. One\n* **Bold** start\n\n| A | B |\n|---|---|\n| 1 | 2 |\nmore\n`;
+  const lines = toLines(source);
+  expect(fromLines(lines)).toBe(source);
+  expect(lines.find((l) => l.text === "Inside")).toMatchObject({
+    kind: "task",
+    ticked: true,
+    before: "  - ",
+  });
+  expect(lines.filter((l) => l.kind === "raw").map((l) => l.text.split("\n").length)).toEqual([3, 3]);
+  expect(lines.find((l) => l.text === "Later")?.kind).toBe("heading");
+});
+
+test("adds and removes lines while editing", () => {
+  const lines = toLines("# A\n- [x] One\n- [ ] Two\n");
+  lines.splice(2, 0, { ...nextLine(lines[1]), text: "New" });
+  lines[3].text = " ";
+  expect(fromLines(lines)).toBe("# A\n- [x] One\n- [ ] New\n");
+  expect(fromLines(toLines(""))).toBe("");
 });

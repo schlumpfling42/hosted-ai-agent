@@ -90,3 +90,72 @@ export function labels(source: string): { label: string; ticked: boolean }[] {
     ticked: item.checked === true,
   }));
 }
+
+/** One line of a note while someone edits it. The signs that format it are kept out of their way. */
+export type Line = {
+  kind: "heading" | "task" | "item" | "text" | "raw" | "blank";
+  /** What comes before the text and after it, such as "- " or "**". */
+  before: string;
+  text: string;
+  after: string;
+  /** Only for a task. */
+  ticked: boolean;
+};
+
+const ITEM = /^((?:[ \t]|>)*(?:[-*+]|\d+[.)])[ \t]+)(?:\[([ xX])\][ \t]+)?(.*)$/;
+
+/** Code and tables stay in one piece, as they are written. */
+export function toLines(source: string): Line[] {
+  const lines: Line[] = [];
+  let fence = "";
+  let table = false;
+  for (const text of source.replace(/\n+$/, "").split("\n")) {
+    const line: Line = { kind: "text", before: "", text, after: "", ticked: false };
+    const mark = text.match(/^\s*(`{3,}|~{3,})/)?.[1];
+    const row = !fence && text.trimStart().startsWith("|");
+    if (fence || (row && table)) {
+      lines[lines.length - 1].text += `\n${text}`;
+      if (fence && mark?.startsWith(fence) && text.trim() === mark) fence = "";
+      continue;
+    }
+    table = row;
+    if (mark || row) {
+      fence = mark ?? "";
+      lines.push({ ...line, kind: "raw" });
+      continue;
+    }
+    const heading = text.match(/^(#{1,6}[ \t]+)(.*)$/);
+    const item = text.match(ITEM);
+    if (!text.trim()) line.kind = "blank";
+    else if (heading) Object.assign(line, { kind: "heading", before: heading[1], text: heading[2] });
+    else if (item) {
+      const [, before, box, rest] = item;
+      const kind = box === undefined ? "item" : "task";
+      Object.assign(line, { kind, before, text: rest, ticked: box !== undefined && box !== " " });
+    } else {
+      const bold = text.match(/^\*\*([^*]+)\*\*(:?)$/);
+      if (bold) Object.assign(line, { kind: "heading", before: "**", text: bold[1], after: `**${bold[2]}` });
+    }
+    lines.push(line);
+  }
+  return lines;
+}
+
+/** Lines that were emptied are gone. */
+export function fromLines(lines: Line[]): string {
+  const text = lines
+    .filter((line) => line.kind === "blank" || line.text.trim())
+    .map(({ kind, before, text, after, ticked }) => {
+      const box = kind === "task" ? (ticked ? "[x] " : "[ ] ") : "";
+      return before + box + text + after;
+    })
+    .join("\n")
+    .trimEnd();
+  return text && `${text}\n`;
+}
+
+/** An empty line of the same kind, for when someone presses Enter. */
+export const nextLine = ({ kind, before }: Line): Line => {
+  const list = kind === "task" || kind === "item";
+  return { kind: list ? kind : "text", before: list ? before : "", text: "", after: "", ticked: false };
+};

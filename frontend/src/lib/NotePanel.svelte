@@ -7,6 +7,7 @@
   import Icon from "./Icon.svelte";
   import Markdown from "./Markdown.svelte";
   import { addItem, change, labels, setTick } from "./notes.ts";
+  import NoteEditor from "./NoteEditor.svelte";
   import Sheet from "./Sheet.svelte";
 
   let { opened }: { opened: Note } = $props();
@@ -71,7 +72,7 @@
       if (!(error instanceof ApiError && error.status === 409)) throw error;
       // Keep what was typed, and let the next press overwrite the other change knowingly.
       note = await api<Note>(path);
-      throw new Error("This note was changed somewhere else. Press Save again to keep your version.", {
+      throw new Error("This note was changed somewhere else. Press Done again to keep your version.", {
         cause: error,
       });
     }
@@ -111,21 +112,14 @@
   {/snippet}
 
   {#if editing !== null}
-    <form
-      class="edit"
-      onsubmit={(event) => {
-        event.preventDefault();
-        app.act(save);
+    <NoteEditor
+      source={editing}
+      cancel={() => (editing = null)}
+      save={(text) => {
+        editing = text;
+        return app.act(save);
       }}
-    >
-      <textarea aria-label="Text of the note" bind:value={editing} {@attach (node) => node.focus()}
-      ></textarea>
-      <p class="hint">“- [ ] ” at the start of a line makes a box to tick, and “# ” a heading.</p>
-      <div>
-        <button type="button" class="ghost" onclick={() => (editing = null)}>Cancel</button>
-        <button class="primary">Save</button>
-      </div>
-    </form>
+    />
   {:else}
     <div class="text">
       {#if body.trim()}<Markdown source={body} {tick} />{:else}<p class="hint">Nothing here yet.</p>{/if}
@@ -158,11 +152,8 @@
   .text p {
     margin: 0;
   }
-  .add,
-  .edit {
-    padding: 0.7rem 1.25rem max(0.9rem, env(safe-area-inset-bottom));
-  }
   .add {
+    padding: 0.7rem 1.25rem max(0.9rem, env(safe-area-inset-bottom));
     display: flex;
     gap: 0.4rem;
     border-top: 1px solid var(--line);
@@ -171,26 +162,5 @@
     flex: 1;
     min-width: 0;
     padding: 0.45rem 0.9rem;
-  }
-  .edit {
-    display: grid;
-    gap: 0.7rem;
-    min-height: 0;
-    overflow-y: auto;
-  }
-  textarea {
-    width: 100%;
-    height: 50dvh;
-    padding: 0.8rem 0.9rem;
-    line-height: 1.5;
-    resize: none;
-  }
-  .edit p {
-    margin: 0;
-  }
-  .edit div {
-    display: flex;
-    justify-content: flex-end;
-    gap: 0.5rem;
   }
 </style>
