@@ -3,7 +3,7 @@
   import "@fontsource-variable/instrument-sans";
   import "../app.css";
   import { fade, fly } from "svelte/transition";
-  import { goto, onNavigate } from "$app/navigation";
+  import { beforeNavigate, goto, onNavigate } from "$app/navigation";
   import { page } from "$app/state";
   import { prefersReducedMotion } from "svelte/motion";
   import { app } from "#lib/app.svelte.ts";
@@ -24,6 +24,23 @@
     if (open) part = open;
   });
   const closeMenu = () => open && history.back();
+  /**
+   * Where someone goes from the open menu. The menu's entry in the history has to go first: replacing it would make
+   * SvelteKit take the way back for closing the menu, and keep the wrong page on screen.
+   */
+  let next = $state<string | null>(null);
+  beforeNavigate(({ to, type, shallow, willUnload, cancel }) => {
+    if (!open || !to || shallow || willUnload || type === "popstate") return;
+    cancel();
+    next = to.url.href;
+    history.back();
+  });
+  $effect(() => {
+    if (open || next === null) return;
+    const url = next;
+    next = null;
+    if (url !== page.url.href) app.act(() => goto(url));
+  });
 
   const isChat = (url?: URL) => url?.pathname === at("/new") || url?.pathname.startsWith(at("/chat/"));
   const isStart = (url?: { pathname: string }) =>
@@ -127,7 +144,7 @@
   </main>
 {:else}
   <div class="app">
-    <nav class={["menu", part, { open }]} aria-label="Main" data-sveltekit-replacestate={open && ""}>
+    <nav class={["menu", part, { open }]} aria-label="Main">
       <Sidebar />
     </nav>
     {#if open}

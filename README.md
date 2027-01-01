@@ -110,11 +110,14 @@ How well it guesses depends on the model. Good names in Home Assistant, or under
 
 ### Photos
 
-"Photo" on the start page opens the camera. The photo then appears in the same kind of panel as a quick prompt: tap a
-suggestion, or type or say what to do with it. "Ask more about it" asks something else about the same photo, and
+"Photo" on the start page and in the menu opens the camera. The photo then appears in the same panel as a quick prompt:
+tap a suggestion, or type or say what to do with it. "Ask more about it" asks something else about the same photo, and
 "Continue as a chat" takes it along. "Choose a picture" takes one that you already have.
 
-The tile appears only if a model has `vision: true` in `config.yaml` and can look at pictures. The photo is made smaller
+Until you send something, "Prompt" and "Photo" at the top of the panel switch between the two. What you typed and the
+photo both stay, and a prompt goes out without the photo.
+
+"Photo" appears only if a model has `vision: true` in `config.yaml` and can look at pictures. The photo is made smaller
 and loses the place where it was taken before it leaves the phone. It is uploaded with the first question about it, and is
 then on the "Files" page, where you can delete it.
 

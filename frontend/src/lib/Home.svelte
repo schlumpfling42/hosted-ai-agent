@@ -1,7 +1,6 @@
 <!-- The start page: a tile for each thing that the agent can be used for. A new kind of work is one more tile. -->
 <script lang="ts">
   import { fly } from "svelte/transition";
-  import { goto } from "$app/navigation";
   import type { ChatSummary } from "./api.ts";
   import { app } from "./app.svelte.ts";
   import { at } from "./at.ts";
@@ -10,8 +9,9 @@
   import Icon, { type IconName } from "./Icon.svelte";
   import { rise } from "./motion.ts";
   import NewsList from "./NewsList.svelte";
-  import { canSee, pickPhoto } from "./photo.ts";
+  import { canSee } from "./photo.ts";
   import { push } from "./push.svelte.ts";
+  import { snap } from "./quick.ts";
 
   /** How much of what is new fits above the tiles on a phone. */
   const SHOWN = 3;
@@ -25,8 +25,8 @@
     icon: IconName;
     title: string;
     text: string;
-    /** Happens instead of opening the page right away. */
-    press?: () => void;
+    /** Can do something else than opening the page right away. */
+    press?: (event: MouseEvent) => void;
     /** The newest entry, and where it is. */
     last?: { path: string; title: string; status: string; live?: boolean };
   };
@@ -58,17 +58,12 @@
     return entry && { path: path(entry), title: entry.title, status, live: status !== "Last" };
   }
 
-  /** Opens the camera at once. Browsers allow that only as part of the press. */
   const photo: Tile = {
     path: "/photo",
     icon: "camera",
     title: "Photo",
     text: "Snap something and ask about it",
-    press: () =>
-      pickPhoto(true, async (taken) => {
-        app.photo = taken;
-        await goto(at("/photo"));
-      }),
+    press: snap,
   };
 
   const tiles: Tile[] = $derived([
@@ -139,15 +134,7 @@
   <ul class={["tiles", { four: tiles.length === 4 }]}>
     {#each tiles as { path, icon, title, text, press, last }, i (path)}
       <li in:fly|global={{ ...rise(16), delay: 60 * i }}>
-        <a
-          class="open"
-          href={at(path)}
-          onclick={(event) => {
-            if (!press || event.ctrlKey || event.metaKey || event.shiftKey) return;
-            event.preventDefault();
-            press();
-          }}
-        >
+        <a class="open" href={at(path)} onclick={press}>
           <span class="icon"><Icon name={icon} size={26} /></span>
           <strong>{title}</strong>
           <span class="hint">{text}</span>
