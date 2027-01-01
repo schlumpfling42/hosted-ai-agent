@@ -9,7 +9,12 @@ export async function load() {
   app.liveText = localStorage.getItem("live-text") === "on";
   try {
     app.offline = false;
-    [app.config] = await Promise.all([api<Config>("/api/config"), app.loadChats(), app.loadSchedules()]);
+    [app.config] = await Promise.all([
+      api<Config>("/api/config"),
+      app.loadChats(),
+      app.loadSchedules(),
+      app.loadNews(),
+    ]);
   } catch (error) {
     app.config = null;
     app.offline = !(error instanceof ApiError);

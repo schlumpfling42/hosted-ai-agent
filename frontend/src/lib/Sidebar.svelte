@@ -27,9 +27,14 @@
     return list;
   });
 
-  const news = $derived(app.schedules.flatMap((s) => s.results).filter((r) => r.unread || r.waiting).length);
+  const unseen = $derived(new Set(app.news.map((n) => n.id)));
+  const counts: Record<string, number> = $derived({
+    "/notifications": app.news.length,
+    "/scheduled": app.news.filter((n) => n.kind === "scheduled").length,
+  });
 
   const PAGES: { path: string; icon: IconName; label: string }[] = [
+    { path: "/notifications", icon: "bell", label: "Notifications" },
     { path: "/scheduled", icon: "clock", label: "Scheduled" },
     { path: "/history", icon: "history", label: "History" },
     { path: "/files", icon: "file", label: "Files" },
@@ -78,7 +83,7 @@
             <em>Asks you</em>
           {:else if chat.running}
             <i class="running" role="img" aria-label="Working"></i>
-          {:else if app.unread.has(chat.id)}
+          {:else if unseen.has(chat.id)}
             <i class="unread" role="img" aria-label="New answer"></i>
           {/if}
         </a>
@@ -94,7 +99,7 @@
 {#each PAGES as { path, icon, label } (path)}
   <a class="row" href={at(path)} aria-current={current(path)}>
     <Icon name={icon} /> <span>{label}</span>
-    {#if path === "/scheduled" && news}<em>{news} new</em>{/if}
+    {#if counts[path]}<em>{counts[path]} new</em>{/if}
   </a>
 {/each}
 {#if app.installPrompt}

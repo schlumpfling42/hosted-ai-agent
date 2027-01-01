@@ -11,6 +11,7 @@
   import Bot from "#lib/Bot.svelte";
   import Icon from "#lib/Icon.svelte";
   import { quick, rise } from "#lib/motion.ts";
+  import { push } from "#lib/push.svelte.ts";
   import Sidebar from "#lib/Sidebar.svelte";
   import type { LayoutProps } from "./$types";
 
@@ -50,14 +51,29 @@
       if (document.visibilityState !== "visible") return;
       app.loadChats().catch(() => {});
       app.loadSchedules().catch(() => {});
+      app.loadNews().catch(() => {});
       if (app.history.some((e) => e.running)) app.loadHistory().catch(() => {});
     };
     const timer = setInterval(refresh, working ? 2500 : 30_000);
     document.addEventListener("visibilitychange", refresh);
+    // The service worker got a push message, or someone pressed a notification.
+    const hear = ({ data, ports }: MessageEvent<{ type: string; path?: string }>) => {
+      if (data.type === "news") refresh();
+      if (data.type !== "open") return;
+      ports[0].postMessage("heard");
+      app.act(() => goto(at(data.path!)));
+    };
+    navigator.serviceWorker?.addEventListener("message", hear);
     return () => {
       clearInterval(timer);
+      navigator.serviceWorker?.removeEventListener("message", hear);
       document.removeEventListener("visibilitychange", refresh);
     };
+  });
+
+  $effect(() => {
+    // Without a connection to the push service this fails, and the next start tries again.
+    if (app.config) push.start(app.config.push_key).catch(() => {});
   });
 
   // Runs after the sign-in, so what was shared before it isn't lost.
@@ -67,6 +83,11 @@
       if ((await app.receiveShares()) && page.url.pathname !== at("/new")) await goto(at("/new"));
     });
   });
+
+  /** The start page and the list itself show what is new without it. */
+  const bell = $derived(
+    app.news.length > 0 && ![at("/"), at("/quick"), at("/notifications")].includes(page.url.pathname),
+  );
 
   const ERRORS: Record<string, string> = {
     not_allowed: "That Google account isn't allowed to use this service.",
@@ -106,10 +127,21 @@
       <button class="scrim" aria-label="Close menu" onclick={() => (open = false)} transition:fade={quick()}
       ></button>
     {/if}
-    <main class={{ working }}>
+    <main class={{ working, bell }}>
       <button class="ghost icon toggle" aria-label="Menu" aria-expanded={open} onclick={() => (open = !open)}>
         <Icon name="menu" />
       </button>
+      {#if bell}
+        <a
+          class="button ghost icon news"
+          href={at("/notifications")}
+          aria-label="{app.news.length} new notifications"
+          transition:fade={quick()}
+        >
+          <Icon name="bell" />
+          <span class={{ asks: app.news[0].waiting }}>{app.news.length}</span>
+        </a>
+      {/if}
       {#if error}<p class="banner error" role="alert">{error}</p>{/if}
       {@render children()}
     </main>
@@ -212,8 +244,24 @@
     }
   }
   .toggle,
+  .news,
   .scrim {
     display: none;
+  }
+  .news span {
+    position: absolute;
+    top: 0.1rem;
+    right: 0.05rem;
+    min-width: 1.15rem;
+    padding: 0 0.3rem;
+    font: 700 0.72rem/1.15rem var(--body);
+    text-align: center;
+    color: var(--on-accent);
+    border-radius: 99px;
+    background: var(--accent);
+  }
+  .news .asks {
+    background: var(--warm);
   }
   .banner {
     margin: 0;
@@ -268,9 +316,21 @@
       left: 0.6rem;
       z-index: 2;
     }
-    /* Leaves room for the menu button. */
+    /* The menu is out of sight here, so the page itself has to say that something is new. */
+    .news {
+      display: grid;
+      position: absolute;
+      top: 0.55rem;
+      right: 0.6rem;
+      z-index: 2;
+      color: inherit;
+    }
+    /* Leaves room for the menu button and the bell. */
     main > :global(header) {
       padding-left: 3.9rem;
+    }
+    main.bell > :global(header) {
+      padding-right: 3.5rem;
     }
     nav {
       position: fixed;

@@ -8,14 +8,16 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import FileResponse, RedirectResponse, StreamingResponse
 from mcp.client.oauth import OAuthError, PreRegistrationRequiredError
 from pydantic import BaseModel, Field
-from sqlalchemy import delete, select
+from sqlalchemy import delete, select, update
 
 from .accounts import SignInError
 from .auth import Identity, current
 from .connectors import Connector
 from .db import Conversation, Message, PlainText, Schedule, StoredFile, now
 from .files import FileTooLarge
+from .notifications import kind, path
 from .providers.base import IMAGE_TYPES
+from .push import Address, PushError
 from .quick import CONTINUED, INSTRUCTIONS
 from .schedules import Change, ScheduleError, is_paused, local_time
 from .speech import FORMATS, SpeechError
@@ -35,6 +37,7 @@ async def get_config(request: Request, me: Me) -> dict[str, Any]:
         "default_model": app.default_model,
         "max_upload_mb": request.app.state.settings.max_upload_mb,
         "voice": request.app.state.speech.enabled,
+        "push_key": request.app.state.notifications.sender.key,
         "plugins": [
             {"name": p.name, "tools": [{"name": t.name, "description": t.description} for t in p.tools()]}
             for p in request.app.state.plugins
@@ -56,7 +59,7 @@ class ConversationChange(BaseModel):
     quick: Literal[False] | None = None
     """Turns a finished quick prompt, or the result of a scheduled task, into a normal chat."""
     unread: Literal[False] | None = None
-    """The person has seen the result of a scheduled task."""
+    """The person has seen what is new in it."""
 
 
 class NewMessage(BaseModel):
@@ -76,6 +79,8 @@ def _summary(request: Request, c: Conversation) -> dict[str, Any]:
         "running": run is not None,
         "waiting": bool(run and run.waiting),
         "quick": c.quick,
+        "note": c.note,
+        "unread": c.unread,
     }
 
 
@@ -127,7 +132,7 @@ def _quick_entry(request: Request, c: Conversation) -> dict[str, Any]:
     outcome, note = c.outcome, c.note
     if outcome == "running" and not entry["running"]:
         outcome, note = "stopped", "The service was restarted before this was finished."
-    return {**entry, "outcome": outcome, "note": note, "unread": c.unread, "created_at": c.created_at}
+    return {**entry, "outcome": outcome, "note": note, "created_at": c.created_at}
 
 
 @router.post("/conversations", status_code=201)
@@ -246,11 +251,73 @@ async def send_message(conversation_id: str, body: NewMessage, request: Request,
                 changed.title = title[: 200 if conversation.quick else 80]
             # A former quick prompt is told once that it is a chat now.
             changed.outcome = "running" if conversation.quick else None
+            changed.note, changed.unread = "", False
         state.runs.start(run, model, conversation.system_prompt)
     except BaseException:
         state.runs.release(run)
         raise
     return {"run_id": run.id}
+
+
+# --- Notifications ---
+
+
+class Seen(BaseModel):
+    ids: list[str] = Field(max_length=500)
+
+
+class NewSubscription(Address):
+    greet: bool = False
+    """Send a first message now, to find out whether it works."""
+
+
+@router.get("/notifications")
+async def list_notifications(request: Request, me: Me) -> list[dict[str, Any]]:
+    """Everything that the person hasn't seen, and every question that is still open."""
+    active = [r for r in request.app.state.runs.active.values() if r.user_id == me.user.id]
+    waiting = {r.conversation_id for r in active if r.waiting}
+    found = await request.app.state.notifications.list_for(
+        me.user.id, waiting, {r.conversation_id for r in active}
+    )
+    return [
+        {
+            "id": c.id,
+            "kind": kind(c),
+            "path": path(c, c.id in waiting),
+            "title": c.title,
+            "note": "" if c.id in waiting else c.note,
+            "waiting": c.id in waiting,
+            "failed": c.outcome == "error",
+            "updated_at": c.updated_at,
+        }
+        for c in found
+    ]
+
+
+@router.post("/notifications/seen", status_code=204)
+async def mark_seen(body: Seen, request: Request, me: Me) -> None:
+    """Takes ids, so that something that arrived a moment ago isn't marked by accident."""
+    async with request.app.state.db.session.begin() as session:
+        await session.execute(
+            update(Conversation)
+            .where(Conversation.user_id == me.user.id, Conversation.id.in_(body.ids))
+            .values(unread=False)
+        )
+
+
+@router.put("/push", status_code=204)
+async def switch_push_on(body: NewSubscription, request: Request, me: Me) -> None:
+    """Send push messages to this browser until it signs out."""
+    try:
+        await request.app.state.notifications.subscribe(me.session_id, body, body.greet)
+    except PushError as exc:
+        logger.warning("Could not switch on notifications: %s", exc)
+        raise HTTPException(502, f"The test notification could not be sent. {exc}") from None
+
+
+@router.delete("/push", status_code=204)
+async def switch_push_off(request: Request, me: Me) -> None:
+    await request.app.state.notifications.unsubscribe(me.session_id)
 
 
 # --- Scheduled tasks ---
@@ -343,7 +410,9 @@ async def run_events(run_id: str, request: Request, me: Me) -> StreamingResponse
 
 @router.post("/runs/{run_id}/stop", status_code=204)
 async def stop_run(run_id: str, request: Request, me: Me) -> None:
-    await request.app.state.runs.stop(_run(request, me, run_id))
+    run = _run(request, me, run_id)
+    run.ended_by_person = True
+    await request.app.state.runs.stop(run)
 
 
 class ApprovalAnswer(BaseModel):

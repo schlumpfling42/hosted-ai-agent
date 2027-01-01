@@ -27,15 +27,28 @@ export type ChatSummary = {
   /** It has asked something, and waits for the answer. */
   waiting: boolean;
   quick: boolean;
+  /** What came of it. In a chat, how the newest answer begins. */
+  note: string;
+  /** There is something in it that this person hasn't seen. */
+  unread: boolean;
 };
 /** A quick prompt in the history, or a result of a scheduled task. */
 export type QuickEntry = ChatSummary & {
   outcome: "running" | "done" | "stopped" | "error";
-  /** What came of it. */
-  note: string;
-  /** The result of a scheduled task that nobody has opened yet. */
-  unread: boolean;
   created_at: string;
+};
+
+/** Something that this person hasn't seen, or a question that is still open. `id` is that of the conversation. */
+export type News = {
+  id: string;
+  kind: "chat" | "quick" | "scheduled";
+  /** The page that shows it. */
+  path: string;
+  title: string;
+  note: string;
+  waiting: boolean;
+  failed: boolean;
+  updated_at: string;
 };
 
 export const DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"] as const;
@@ -58,7 +71,7 @@ export type Schedule = {
 };
 
 export type Conversation = ChatSummary &
-  Partial<Pick<QuickEntry, "outcome" | "note" | "unread" | "created_at">> & {
+  Partial<Pick<QuickEntry, "outcome" | "created_at">> & {
     messages: { id: string; role: "user" | "assistant" | "tool"; blocks: Block[] }[];
     run_id: string | null;
   };
@@ -106,7 +119,13 @@ export type Connector = {
   allowed_tools: string[];
 };
 
-export type Config = { models: { id: string; label: string }[]; default_model: string; voice: boolean };
+export type Config = {
+  models: { id: string; label: string }[];
+  default_model: string;
+  voice: boolean;
+  /** Browsers need it to take push messages from this service. */
+  push_key: string;
+};
 export type LoginSession = { id: string; user_agent: string; current: boolean; last_seen_at: string };
 
 export class ApiError extends Error {

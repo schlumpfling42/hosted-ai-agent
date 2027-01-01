@@ -322,6 +322,8 @@ class ScheduleService:
                 unread=outcome != "running",
             )
             session.add(conversation)
+        if conversation.unread:
+            self.runs.notifications.announce(conversation.id)
         return conversation.id
 
 
