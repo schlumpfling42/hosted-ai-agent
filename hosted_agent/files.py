@@ -9,10 +9,12 @@ import re
 import tempfile
 from collections.abc import AsyncIterator
 from pathlib import Path
+from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import ColumnElement, Select, delete, exists, func, or_, select
+from sqlalchemy.orm import aliased
 
-from .db import ConversationFile, Database, StoredFile, new_id
+from .db import Conversation, ConversationFile, Database, StoredFile, new_id
 from .plugins.base import ToolError
 
 logger = logging.getLogger(__name__)
@@ -24,6 +26,18 @@ TEXT_TYPES = {
 
 class FileTooLarge(Exception):
     pass
+
+
+def _made_in(*columns: Any) -> Select[Any]:
+    """Files that belong to a conversation: what the agent made there, and the photo of a quick prompt. What
+    someone uploaded for a chat may have been on their Files page before, so it isn't part of the chat."""
+    return (
+        select(*columns)
+        .select_from(ConversationFile)
+        .join(StoredFile, StoredFile.id == ConversationFile.file_id)
+        .join(Conversation, Conversation.id == ConversationFile.conversation_id)
+        .where(or_(StoredFile.origin == "generated", Conversation.quick))
+    )
 
 
 class FileService:
@@ -129,9 +143,44 @@ class FileService:
             if file is None or file.user_id != user_id:
                 return False
             await session.delete(file)
+        self._unlink(file_id)
+        return True
+
+    async def delete_conversations(self, *which: ColumnElement[bool]) -> None:
+        """Delete these conversations, and the files that belong to them."""
+        async with self.db.session.begin() as session:
+            ids = list(await session.scalars(select(Conversation.id).where(*which)))
+            other = aliased(ConversationFile)
+            elsewhere = exists().where(
+                other.file_id == ConversationFile.file_id, other.conversation_id.not_in(ids)
+            )
+            mine = _made_in(ConversationFile.file_id).where(
+                ConversationFile.conversation_id.in_(ids), ~elsewhere
+            )
+            files = list(await session.scalars(mine.distinct()))
+            await session.execute(delete(StoredFile).where(StoredFile.id.in_(files)))
+            await session.execute(delete(Conversation).where(Conversation.id.in_(ids)))
+        for file_id in files:
+            self._unlink(file_id)
+
+    async def count_belonging(self, conversation_ids: list[str]) -> dict[str, int]:
+        """How many files would go with each of these conversations. Those without any are left out."""
+        other = aliased(ConversationFile)
+        elsewhere = exists().where(
+            other.file_id == ConversationFile.file_id,
+            other.conversation_id != ConversationFile.conversation_id,
+        )
+        query = (
+            _made_in(ConversationFile.conversation_id, func.count())
+            .where(ConversationFile.conversation_id.in_(conversation_ids), ~elsewhere)
+            .group_by(ConversationFile.conversation_id)
+        )
+        async with self.db.session() as session:
+            return {conversation_id: count for conversation_id, count in await session.execute(query)}
+
+    def _unlink(self, file_id: str) -> None:
         self._path(file_id).unlink(missing_ok=True)
         self._text_path(file_id).unlink(missing_ok=True)
-        return True
 
     def path(self, file: StoredFile) -> Path:
         return self._path(file.id)

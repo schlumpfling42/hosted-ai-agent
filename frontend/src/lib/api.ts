@@ -54,6 +54,8 @@ export type ChatSummary = {
 export type QuickEntry = ChatSummary & {
   outcome: "running" | "done" | "stopped" | "error";
   created_at: string;
+  /** How many files go when it is deleted. */
+  files: number;
 };
 
 /** Something that this person hasn't seen, or a question that is still open. `id` is that of the conversation. */
@@ -89,7 +91,7 @@ export type Schedule = {
 };
 
 export type Conversation = ChatSummary &
-  Partial<Pick<QuickEntry, "outcome" | "created_at">> & {
+  Partial<Pick<QuickEntry, "outcome" | "created_at" | "files">> & {
     messages: { id: string; role: "user" | "assistant" | "tool"; blocks: Block[] }[];
     run_id: string | null;
   };

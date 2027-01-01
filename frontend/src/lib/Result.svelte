@@ -9,6 +9,7 @@
   import { at } from "./at.ts";
   import { onScreen, type Answer, type Chat } from "./chat.svelte.ts";
   import CopyButton from "./CopyButton.svelte";
+  import DeleteButton from "./DeleteButton.svelte";
   import { when } from "./format.ts";
   import Icon from "./Icon.svelte";
   import { sent } from "./photo.ts";
@@ -76,14 +77,7 @@
       </button>
     {/if}
     {#if answer}<CopyButton text={answer.text} label="Copy answer" />{/if}
-    <button
-      class="ghost icon delete"
-      aria-label="Delete this result"
-      title="Delete"
-      onclick={() => app.act(remove)}
-    >
-      <Icon name="trash" size={18} />
-    </button>
+    <span class="delete"><DeleteButton label="Delete this result" files={entry.files} {remove} /></span>
   </div>
 {/if}
 {#if calls.length}
@@ -119,13 +113,12 @@
   .actions {
     margin-top: 1.2rem;
   }
-  .actions button {
+  .actions > button {
     display: flex;
     align-items: center;
     gap: 0.4rem;
   }
   .actions .delete {
-    display: grid;
     margin-left: auto;
   }
   details {

@@ -5,6 +5,7 @@
   import { api, type Schedule } from "./api.ts";
   import { app } from "./app.svelte.ts";
   import { at } from "./at.ts";
+  import DeleteButton from "./DeleteButton.svelte";
   import { soon, when } from "./format.ts";
   import Icon from "./Icon.svelte";
   import { quick } from "./motion.ts";
@@ -97,7 +98,7 @@
       aria-label={confirming ? undefined : `Delete ${task.title}`}
       onclick={() => app.act(remove)}
     >
-      {#if confirming}Delete it and its results?{:else}<Icon name="trash" />{/if}
+      {#if confirming}Delete it, its results and their files?{:else}<Icon name="trash" />{/if}
     </button>
   </div>
 
@@ -127,7 +128,7 @@
 
   {#if results.length}
     <ul>
-      {#each results as { id, note, waiting, running, unread, outcome, created_at } (id)}
+      {#each results as { id, note, waiting, running, unread, outcome, created_at, files } (id)}
         <li transition:slide={quick()}>
           <a href={at(`/scheduled/${id}`)} class={{ unread }}>
             <span class={["note", { error: outcome === "error" }]}>
@@ -139,14 +140,11 @@
             </span>
           </a>
           {#if !running}
-            <button
-              class="ghost icon"
-              aria-label="Delete the result from {when(created_at)}"
-              title="Delete"
-              onclick={() => app.act(() => removeResult(id))}
-            >
-              <Icon name="trash" size={18} />
-            </button>
+            <DeleteButton
+              label="Delete the result from {when(created_at)}"
+              {files}
+              remove={() => removeResult(id)}
+            />
           {/if}
         </li>
       {/each}
@@ -157,7 +155,7 @@
       {/if}
       {#if finished.length > 1}
         <button class={["ghost", "clear", { confirming: clearing }]} onclick={() => app.act(clear)}>
-          {clearing ? "Delete all? Files stay" : "Delete all results"}
+          {clearing ? "Delete all with their files?" : "Delete all results"}
         </button>
       {/if}
     </div>
@@ -227,10 +225,8 @@
     gap: 0.3rem;
     border-bottom: 1px solid var(--line);
   }
-  li button {
-    flex: none;
+  li > :global(button) {
     margin-right: -0.5rem;
-    color: var(--muted);
   }
   li a {
     flex: 1;

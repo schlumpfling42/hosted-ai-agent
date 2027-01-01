@@ -3,6 +3,7 @@
 import json
 import logging
 import re
+from collections.abc import Iterable
 from datetime import UTC
 from typing import Annotated, Any, Literal
 
@@ -10,7 +11,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import FileResponse, RedirectResponse, StreamingResponse
 from mcp.client.oauth import OAuthError, PreRegistrationRequiredError
 from pydantic import AwareDatetime, BaseModel, Field
-from sqlalchemy import delete, select, update
+from sqlalchemy import select, update
 
 from .accounts import SignInError
 from .auth import Identity, current
@@ -128,7 +129,14 @@ async def list_quick_prompts(request: Request, me: Me) -> list[dict[str, Any]]:
             .order_by(Conversation.created_at.desc())
             .limit(200)
         )
-        return [_quick_entry(request, c) for c in rows]
+        return await _quick_entries(request, rows)
+
+
+async def _quick_entries(request: Request, rows: Iterable[Conversation]) -> list[dict[str, Any]]:
+    """`files` is how many go when the entry is deleted."""
+    conversations = list(rows)
+    files = await request.app.state.files.count_belonging([c.id for c in conversations])
+    return [{**_quick_entry(request, c), "files": files.get(c.id, 0)} for c in conversations]
 
 
 def _quick_entry(request: Request, c: Conversation) -> dict[str, Any]:
@@ -165,7 +173,10 @@ async def get_conversation(conversation_id: str, request: Request, me: Me) -> di
             {"id": m.id, "role": m.role, "blocks": _visible(m.blocks), "created_at": m.created_at}
             for m in rows
         ]
-    entry = (_quick_entry if conversation.quick else _summary)(request, conversation)
+    if conversation.quick:
+        [entry] = await _quick_entries(request, [conversation])
+    else:
+        entry = _summary(request, conversation)
     return {**entry, "messages": messages, "run_id": run.id if run else None}
 
 
@@ -233,11 +244,11 @@ async def tick_answer(conversation_id: str, message_id: str, body: Ticks, reques
 
 @router.delete("/conversations/{conversation_id}", status_code=204)
 async def delete_conversation(conversation_id: str, request: Request, me: Me) -> None:
+    """The files that the agent made in it go with it, unless they are in another conversation too."""
     await _conversation(request, me, conversation_id)
     if run := request.app.state.runs.active.get(conversation_id):
         await request.app.state.runs.stop(run)
-    async with request.app.state.db.session.begin() as session:
-        await session.execute(delete(Conversation).where(Conversation.id == conversation_id))
+    await request.app.state.files.delete_conversations(Conversation.id == conversation_id)
 
 
 @router.post("/conversations/{conversation_id}/messages", status_code=202)
@@ -393,7 +404,7 @@ async def list_schedules(request: Request, me: Me) -> list[dict[str, Any]]:
                     "paused": is_paused(s),
                     "paused_until": s.paused_until if is_paused(s) else None,
                     "next_run_at": s.next_run_at,
-                    "results": [_quick_entry(request, c) for c in results],
+                    "results": await _quick_entries(request, results),
                 }
             )
     return entries
