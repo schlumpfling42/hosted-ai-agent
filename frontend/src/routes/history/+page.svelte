@@ -31,6 +31,7 @@
     type="search"
     placeholder="Find in the history"
     aria-label="Find in the history"
+    maxlength="200"
     value={filter.search}
     oninput={(event) => find(event.currentTarget.value)}
   />

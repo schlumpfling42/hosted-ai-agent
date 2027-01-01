@@ -27,7 +27,7 @@ export type Answer = {
   stored?: { message: string; block: number; text: string };
 };
 
-export type Item =
+type Item =
   | { kind: "user"; blocks: Block[] }
   | Answer
   | ({ kind: "thought"; text: string } & Span)
@@ -38,7 +38,7 @@ export type Item =
 export type Mood = "idle" | "thinking" | "working" | "writing" | "happy";
 
 /** What the agent is doing right now. `since` is this browser's clock in milliseconds. */
-export type Activity = { mood: Mood; label: string; since: number; detail?: string };
+type Activity = { mood: Mood; label: string; since: number; detail?: string };
 
 /** One chat: what it shows, and the run that it follows. A new chat has no id until its first message. */
 export class Chat {

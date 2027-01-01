@@ -1,6 +1,6 @@
 import { at } from "./at.ts";
 
-export type FileInfo = { id: string; name: string; size: number };
+type FileInfo = { id: string; name: string; size: number };
 export type StoredFile = FileInfo & { mime: string; origin: string; created_at: string };
 
 /** A Markdown file, which people can read and change in the app. */
@@ -66,6 +66,8 @@ export type PastEntry = { at: string } & (
       /** The page that shows it. */
       path: string;
       files: number;
+      /** It has no messages, such as a run of a scheduled task that was missed. */
+      empty: boolean;
     } & ChatSummary &
       Partial<Pick<QuickEntry, "outcome">>)
 );

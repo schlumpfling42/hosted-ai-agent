@@ -1,5 +1,5 @@
 import { goto } from "$app/navigation";
-import { api } from "./api.ts";
+import { api, type StoredFile } from "./api.ts";
 import { app } from "./app.svelte.ts";
 import { at } from "./at.ts";
 import { pickPhoto } from "./photo.ts";
@@ -23,4 +23,10 @@ export async function continueAsChat(id: string) {
   app.history = app.history.filter((e) => e.id !== id);
   await Promise.all([app.loadChats(), app.loadSchedules()]);
   await goto(at(`/chat/${id}`));
+}
+
+/** Attaches a file to the message box of the chat that was open last, and goes there. */
+export function useInChat(file: StoredFile) {
+  app.draft().attach(file);
+  return goto(at(app.chatPath));
 }

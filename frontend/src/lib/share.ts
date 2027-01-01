@@ -5,7 +5,7 @@
 const open = (home: string) => caches.open(`agent-shared:${home}`);
 const NAME = "X-Name";
 
-export type Shared = { files: File[]; text: string };
+type Shared = { files: File[]; text: string };
 
 /** Reads the form that the manifest describes under share_target. */
 export function readShare(form: FormData): Shared {

@@ -1,7 +1,7 @@
 <script lang="ts">
   import { flip } from "svelte/animate";
   import { slide } from "svelte/transition";
-  import { goto, invalidate } from "$app/navigation";
+  import { invalidate } from "$app/navigation";
   import { api, type StoredFile } from "#lib/api.ts";
   import { app } from "#lib/app.svelte.ts";
   import { at } from "#lib/at.ts";
@@ -10,6 +10,7 @@
   import { quick, shuffle } from "#lib/motion.ts";
   import { isNote } from "#lib/notes.ts";
   import Panel from "#lib/Panel.svelte";
+  import { useInChat } from "#lib/quick.ts";
   import Row from "#lib/Row.svelte";
   import type { PageProps } from "./$types";
 
@@ -17,11 +18,6 @@
   let files = $derived(data.files);
   let filter = $state("");
   const shown = $derived(files.filter((f) => f.name.toLowerCase().includes(filter.trim().toLowerCase())));
-
-  function useInChat(file: StoredFile) {
-    app.draft().attach(file);
-    return goto(at(app.chatPath));
-  }
 
   async function remove(file: StoredFile) {
     files = files.filter((f) => f.id !== file.id);
@@ -51,7 +47,7 @@
               </span>
             {/if}
           {/snippet}
-          {#if isNote(file.name)}<a class="button" href={at(`/note/${file.id}`)}>Open</a>{/if}
+          {#if isNote(file.name, file.size)}<a class="button" href={at(`/note/${file.id}`)}>Open</a>{/if}
           <button onclick={() => app.act(() => useInChat(file))}>Use in chat</button>
           <a
             class="button ghost icon"

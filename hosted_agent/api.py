@@ -3,7 +3,6 @@
 import json
 import logging
 import re
-from collections.abc import Iterable
 from datetime import UTC, datetime
 from typing import Annotated, Any, Literal
 
@@ -39,7 +38,6 @@ async def get_config(request: Request, me: Me) -> dict[str, Any]:
     return {
         "models": [{"id": m.id, "label": m.label or m.id, "vision": m.vision} for m in app.models],
         "default_model": app.default_model,
-        "max_upload_mb": request.app.state.settings.max_upload_mb,
         "voice": request.app.state.speech.enabled,
         "voice_language": request.app.state.speech.language or "",
         "push_key": request.app.state.notifications.sender.key,
@@ -129,12 +127,12 @@ async def list_quick_prompts(request: Request, me: Me) -> list[dict[str, Any]]:
             .order_by(Conversation.created_at.desc())
             .limit(200)
         )
-        return await _quick_entries(request, rows)
+        conversations = list(rows)
+    return await _quick_entries(request, conversations)
 
 
-async def _quick_entries(request: Request, rows: Iterable[Conversation]) -> list[dict[str, Any]]:
+async def _quick_entries(request: Request, conversations: list[Conversation]) -> list[dict[str, Any]]:
     """`files` is how many go when the entry is deleted."""
-    conversations = list(rows)
     files = await request.app.state.files.count_belonging([c.id for c in conversations])
     return [{**_quick_entry(request, c), "files": files.get(c.id, 0)} for c in conversations]
 
@@ -323,6 +321,7 @@ async def list_history(
     whether there are older ones. Each part is read up to the limit, which is enough to merge them."""
     wanted = search.strip()
     found: list[tuple[datetime, dict[str, Any]]] = []
+    rows: list[Conversation] = []
     async with request.app.state.db.session() as session:
         if only != "file":
             # A chat counts from its last message, and the others from when they were started.
@@ -345,17 +344,23 @@ async def list_history(
                     )
                 )
             rows = list(await session.scalars(query.order_by(at.desc()).limit(limit + 1)))
-            files = await request.app.state.files.count_belonging([c.id for c in rows])
-            for c in rows:
-                entry = _quick_entry(request, c) if c.quick else _summary(request, c)
-                more = {"kind": kind(c), "path": path(c, entry["running"]), "files": files.get(c.id, 0)}
-                found.append((c.created_at if c.quick else c.updated_at, {**entry, **more}))
+            ids = [c.id for c in rows]
+            used = select(Message.conversation_id).where(Message.conversation_id.in_(ids), Message.seq == 0)
+            filled = set(await session.scalars(used))
         if only in (None, "file"):
             query = select(StoredFile).where(StoredFile.user_id == me.user.id)
             if wanted:
                 query = query.where(StoredFile.name.icontains(wanted, autoescape=True))
             stored = await session.scalars(query.order_by(StoredFile.created_at.desc()).limit(limit + 1))
             found += [(f.created_at, {**_file(f), "kind": "file"}) for f in stored]
+    # This takes a connection of its own, so the one from above has to be free again.
+    files = await request.app.state.files.count_belonging([c.id for c in rows])
+    for c in rows:
+        entry = _quick_entry(request, c) if c.quick else _summary(request, c)
+        more = {"kind": kind(c), "path": path(c, entry["running"]), "files": files.get(c.id, 0)}
+        found.append(
+            (c.created_at if c.quick else c.updated_at, {**entry, **more, "empty": c.id not in filled})
+        )
     found.sort(key=lambda item: item[0], reverse=True)
     return {"entries": [{**entry, "at": at} for at, entry in found[:limit]], "more": len(found) > limit}
 
@@ -437,29 +442,30 @@ async def _schedule(request: Request, me: Identity, schedule_id: str) -> Schedul
 async def list_schedules(request: Request, me: Me) -> list[dict[str, Any]]:
     """Each task, with its newest results."""
     schedules = await request.app.state.schedules.list_for(me.user.id)
+    results = {}
     async with request.app.state.db.session() as session:
-        entries = []
         for s in schedules:
-            results = await session.scalars(
+            newest = await session.scalars(
                 select(Conversation)
                 .where(Conversation.schedule_id == s.id)
                 .order_by(Conversation.created_at.desc())
                 .limit(SHOWN_RESULTS)
             )
-            entries.append(
-                {
-                    "id": s.id,
-                    "title": s.title,
-                    "prompt": s.prompt,
-                    "timing": s.timing,
-                    "time_zone": s.time_zone,
-                    "paused": is_paused(s),
-                    "paused_until": s.paused_until if is_paused(s) else None,
-                    "next_run_at": s.next_run_at,
-                    "results": await _quick_entries(request, results),
-                }
-            )
-    return entries
+            results[s.id] = list(newest)
+    return [
+        {
+            "id": s.id,
+            "title": s.title,
+            "prompt": s.prompt,
+            "timing": s.timing,
+            "time_zone": s.time_zone,
+            "paused": is_paused(s),
+            "paused_until": s.paused_until if is_paused(s) else None,
+            "next_run_at": s.next_run_at,
+            "results": await _quick_entries(request, results[s.id]),
+        }
+        for s in schedules
+    ]
 
 
 @router.patch("/schedules/{schedule_id}", status_code=204)

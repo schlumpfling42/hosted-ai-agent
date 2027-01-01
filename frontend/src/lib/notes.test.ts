@@ -41,7 +41,8 @@ test("adds to the end of the list", () => {
 });
 
 test("knows which files it can open", () => {
-  expect(["a.md", "B.MD", "a.txt", "md"].map(isNote)).toEqual([true, true, false, false]);
+  expect(["a.md", "B.MD", "a.txt", "md"].map((name) => isNote(name))).toEqual([true, true, false, false]);
+  expect([isNote("a.md", 400_000), isNote("a.md", 400_001)]).toEqual([true, false]);
 });
 
 test("takes a note apart for editing and puts it together again unchanged", () => {

@@ -1,3 +1,7 @@
+import pytest
+
+from hosted_agent.db import Schedule, now
+
 from .fakes import call
 from .test_schedules import MORNING
 
@@ -10,7 +14,7 @@ async def titles(agent, **params) -> list[str]:
 async def test_has_everything_in_one_list(agent, model):
     await agent.upload("photo.jpg", b"\xff\xd8\x00")
     chat = await agent.new_chat()
-    model.replies = ["Hello.", "It is 20% warmer."]
+    model.replies = ["Hello.", "It is 20% warmer in Österreich."]
     await agent.ask(chat, "Say hello")
     quick = await agent.new_chat(quick=True)
     await agent.ask(quick, "How warm is it?")
@@ -42,6 +46,14 @@ async def test_has_everything_in_one_list(agent, model):
     assert await titles(agent, search="PHOTO") == ["photo.jpg"]
     assert await titles(agent, search="20%") == ["How warm is it?"]
     assert await titles(agent, search="2%w") == []
+    assert await titles(agent, search="österREICH") == ["How warm is it?"]
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(agent.app.state.settings, "schedule_catch_up_minutes", -1)
+        async with agent.app.state.db.session.begin() as session:
+            (await session.get(Schedule, schedule["id"])).next_run_at = now()
+        await agent.app.state.schedules._take(schedule["id"])
+    entries = (await agent.call("GET", "/api/history", params={"kind": "scheduled"}))["entries"]
+    assert [(e["note"][:6], e["empty"]) for e in entries] == [("Missed", True), ("No mai", False)]
 
 
 async def test_counts_the_files_that_go_with_a_chat(agent, model):

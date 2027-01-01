@@ -2,8 +2,7 @@
 <script lang="ts">
   import { flip } from "svelte/animate";
   import { slide } from "svelte/transition";
-  import { goto } from "$app/navigation";
-  import { api, type PastEntry, type StoredFile } from "./api.ts";
+  import { api, type PastEntry } from "./api.ts";
   import { app } from "./app.svelte.ts";
   import { at } from "./at.ts";
   import { forget } from "./chat.svelte.ts";
@@ -12,7 +11,7 @@
   import Icon, { type IconName } from "./Icon.svelte";
   import { quick, shuffle } from "./motion.ts";
   import { isNote } from "./notes.ts";
-  import { continueAsChat } from "./quick.ts";
+  import { continueAsChat, useInChat } from "./quick.ts";
 
   let { entries }: { entries: PastEntry[] } = $props();
 
@@ -23,16 +22,14 @@
     file: { icon: "file", label: "File" },
   };
 
-  function useInChat(file: StoredFile) {
-    app.draft().attach(file);
-    return goto(at(app.chatPath));
-  }
-
   async function remove({ kind, id }: PastEntry) {
     if (app.past) app.past = { ...app.past, entries: app.past.entries.filter((e) => e.id !== id) };
     try {
       await api(`/api/${kind === "file" ? "files" : "conversations"}/${id}`, { method: "DELETE" });
-      if (kind === "chat") forget(id);
+      if (kind === "chat") {
+        forget(id);
+        if (app.chatPath === `/chat/${id}`) app.chatPath = "/new";
+      }
     } finally {
       await app.loadLists();
     }
@@ -55,7 +52,7 @@
         <strong>
           {#if entry.kind !== "file"}
             <a href={at(entry.path)}>{title}</a>
-          {:else if isNote(entry.name)}
+          {:else if isNote(entry.name, entry.size)}
             <a href={at(`/note/${entry.id}`)}>{title}</a>
           {:else}
             <a href={downloadUrl(entry.id)} download={entry.name}>{title}</a>
@@ -84,7 +81,7 @@
         >
           <Icon name="clip" />
         </button>
-      {:else if entry.kind !== "chat" && !entry.running}
+      {:else if entry.kind !== "chat" && !entry.running && !entry.empty}
         <button
           class="ghost icon"
           aria-label="Continue as a chat: {title}"
