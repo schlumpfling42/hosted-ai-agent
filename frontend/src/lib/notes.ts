@@ -11,8 +11,11 @@ export function parse(source: string): Token[] {
 export const isSection = (token: Token): token is Tokens.Code & { tokens?: Token[] } =>
   token.type === "code" && /^(md|markdown)$/i.test(token.lang?.trim() ?? "");
 
-/** Whether the app can open the file instead of only downloading it. */
-export const isNote = (name: string) => /\.(md|markdown)$/i.test(name);
+/** The server opens no larger ones. */
+const MAX_NOTE = 400_000;
+
+/** Whether the app can open the file instead of only downloading it. The size isn't always known. */
+export const isNote = (name: string, size = 0) => /\.(md|markdown)$/i.test(name) && size <= MAX_NOTE;
 
 /** The boxes in a text that can be ticked, in the order in which they appear. */
 export function boxes(tokens: Token[]): Tokens.Checkbox[] {

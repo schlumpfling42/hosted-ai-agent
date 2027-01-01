@@ -68,7 +68,8 @@
 
   // The chat list follows what happens elsewhere: other tabs, other devices, answers in the background.
   const working = $derived(
-    [...app.chats, ...app.history, ...app.schedules.flatMap((s) => s.results)].some((c) => c.running),
+    [...app.chats, ...app.history, ...app.schedules.flatMap((s) => s.results)].some((c) => c.running) ||
+      app.past?.entries.some((e) => e.kind !== "file" && e.running),
   );
   $effect(() => {
     if (!app.config) return;

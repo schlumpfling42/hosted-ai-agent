@@ -38,7 +38,7 @@
   {#if result?.files?.length}
     <div class="files">
       {#each result.files as file (file.id)}
-        {#if isNote(file.name)}
+        {#if isNote(file.name, file.size)}
           <a class="file" href={at(`/note/${file.id}`)}>
             <span class="kind"><Icon name="list" /></span>
             <span class="name">{file.name}<small>Open</small></span>

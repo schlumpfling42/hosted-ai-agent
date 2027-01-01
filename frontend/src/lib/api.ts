@@ -1,6 +1,6 @@
 import { at } from "./at.ts";
 
-export type FileInfo = { id: string; name: string; size: number };
+type FileInfo = { id: string; name: string; size: number };
 export type StoredFile = FileInfo & { mime: string; origin: string; created_at: string };
 
 /** A Markdown file, which people can read and change in the app. */
@@ -56,6 +56,25 @@ export type QuickEntry = ChatSummary & {
   created_at: string;
   /** How many files go when it is deleted. */
   files: number;
+};
+
+/** Anything in the history. `at` is when a chat last went on, or when something else was started or made. */
+export type PastEntry = { at: string } & (
+  | ({ kind: "file" } & StoredFile)
+  | ({
+      kind: "chat" | "quick" | "scheduled";
+      /** The page that shows it. */
+      path: string;
+      files: number;
+      /** It has no messages, such as a run of a scheduled task that was missed. */
+      empty: boolean;
+    } & ChatSummary &
+      Partial<Pick<QuickEntry, "outcome">>)
+);
+export type Past = {
+  entries: PastEntry[];
+  /** There are older ones. */
+  more: boolean;
 };
 
 /** Something that this person hasn't seen, or a question that is still open. `id` is that of the conversation. */

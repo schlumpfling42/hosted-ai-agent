@@ -200,7 +200,7 @@ class Database:
             self.engine, expire_on_commit=False
         )
         if self.engine.dialect.name == "sqlite":
-            event.listen(self.engine.sync_engine, "connect", _sqlite_pragmas)
+            event.listen(self.engine.sync_engine, "connect", _prepare_sqlite)
 
     async def migrate(self) -> None:
         async with self.engine.begin() as connection:
@@ -210,7 +210,9 @@ class Database:
         await self.engine.dispose()
 
 
-def _sqlite_pragmas(connection: Any, _record: Any) -> None:
+def _prepare_sqlite(connection: Any, _record: Any) -> None:
+    # Its own one knows only the letters of English, so a search for "ärzte" wouldn't find "Ärzte".
+    connection.create_function("lower", 1, lambda text: text if text is None else str(text).lower())
     cursor = connection.cursor()
     cursor.execute("PRAGMA foreign_keys = ON")
     cursor.execute("PRAGMA journal_mode = WAL")
