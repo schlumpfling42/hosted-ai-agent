@@ -13,7 +13,13 @@
 
 <style>
   header {
-    padding: 1.4rem 1.25rem 0.8rem;
+    display: flex;
+    align-items: center;
+    min-height: 4.2rem;
+    padding: 0 1.25rem;
+  }
+  h1 {
+    width: 100%;
   }
   h1,
   section {
@@ -39,7 +45,7 @@
   }
   @media (max-width: 760px) {
     header {
-      padding-block: 0.75rem;
+      min-height: 3.6rem;
     }
     h1 {
       font-size: 1.4rem;

@@ -7,7 +7,10 @@ declare global {
     interface PageData {
       chat?: import("#lib/chat.svelte.ts").Chat | null;
     }
-    // interface PageState {}
+    interface PageState {
+      /** What of the menu is open on a phone. As part of the history, the back button closes it. */
+      menu?: "chats" | "more";
+    }
     // interface Platform {}
   }
 }

@@ -183,6 +183,9 @@
   }
   /* On a phone, what is new takes its place, so that the tiles stay within reach. */
   @media (max-width: 760px) {
+    .home {
+      padding-top: 1.75rem;
+    }
     .bot.busy {
       display: none;
     }

@@ -176,6 +176,9 @@
     min-height: 3.6rem;
     padding: 0.5rem 1rem 0.5rem 1.25rem;
   }
+  :global(.stage + form) {
+    padding-bottom: max(1rem, var(--edge, env(safe-area-inset-bottom)));
+  }
   input {
     flex: 1;
     min-width: 0;
@@ -189,6 +192,10 @@
   }
   input:hover {
     border-color: var(--line);
+  }
+  header button {
+    display: grid;
+    place-content: center;
   }
   .confirming {
     color: var(--bad);
