@@ -9,6 +9,8 @@ sign in with Google, chat with an agent, and give it files, plugins and connecto
   or two, does it, and leaves a note in the history.
 - **Scheduled tasks:** "Check my mail every morning at 6 and tell me what is important". The agent does it by itself,
   and keeps the result for you.
+- **Notifications:** your phone or computer tells you about an answer, a result or a question that you haven't seen, also
+  while the app is closed.
 - **Chats:** stored in a database. An answer keeps going if you close the tab, and is there when you return.
 - **Files:** uploads and generated files, with text extraction for PDF, Word, Excel, PowerPoint and text formats.
 - **Plugins:** a Python file in `plugins/`, or an installed package. Document generation (Word, PDF, Excel,
@@ -111,11 +113,29 @@ results. A pause ends on a date, or when you resume the task. Deleting a task de
 
 - **Times** are in the time zone that your browser had when you set up the task. You can change it under "Edit".
 - **Questions:** nobody is there to say yes, so a task that needs [your permission](#what-the-agent-asks-first) waits for
-  up to 12 hours, or until its next run. The start page shows that. Without a yes, that step isn't done.
+  up to 12 hours, or until its next run. The start page shows that, and you get a [notification](#notifications). Without a yes, that step isn't done.
   Tools under "Always allow" need no question here either.
 - **If the service was off** at the time, the task runs when it is back, if that is within an hour. Otherwise the
   results say that it was missed. `SCHEDULE_CATCH_UP_MINUTES` in `.env` changes the hour.
 - A task starts fresh each time. It doesn't see the chat that it comes from, or its own earlier results.
+
+### Notifications
+
+The app keeps track of what you haven't seen: answers in chats, results of quick prompts and scheduled tasks, and
+questions that the agent waits with. They are at the top of the start page and on the "Notifications" page. On a phone, a
+bell with their number appears on every other page. Something counts as seen once it was on the screen of any of your
+devices, or when you press its check mark.
+
+To be told while the app is closed, press "Turn on" on the start page, or use the switch on the "Notifications" page. Do
+this on each device. A test notification arrives at once. From then on you get one whenever something new isn't on a
+screen within five seconds. Pressing it opens the answer or the question. Signing out ends this for the device.
+
+- It needs an `https` address, like installing the app. There is nothing to set up on the server, but it has to reach the
+  push service of the browser's maker, such as `fcm.googleapis.com` for Chrome.
+- Messages are encrypted, so the push service can't read them. But they show how the answer begins, also on the lock
+  screen. Android's settings can hide that.
+- On an iPhone, add the app to the Home Screen first.
+- If you change `SECRET_KEY`, notifications work again on a device after you have opened the app there.
 
 ### Home Assistant
 
@@ -257,6 +277,7 @@ What the agent searches for goes to public search engines without a question.
 | `providers/` | One file for each kind of model API |
 | `connectors.py`, `network.py` | MCP servers, their OAuth, and the private-address check |
 | `accounts.py` | Sign-ins to the services that plugins work with |
+| `notifications.py`, `push.py` | What people haven't seen, and telling their devices about it |
 | `speech.py` | Speech to text for voice input |
 | `files.py` | File storage and text extraction |
 | `plugins/` | The plugin interface, the loader, and the built-in plugins |

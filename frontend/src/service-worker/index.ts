@@ -55,6 +55,58 @@ async function receive(request: Request) {
   }
 }
 
+const windows = () => self.clients.matchAll({ type: "window", includeUncontrolled: true });
+const inApp = (client: WindowClient) => new URL(client.url).pathname.startsWith(HOME);
+
+/** See notifications.py for what the server sends, and when. Browsers insist that each message is shown. */
+async function announce(message: {
+  id: string;
+  title: string;
+  body: string;
+  path: string;
+  waiting: boolean;
+}) {
+  for (const client of (await windows()).filter(inApp)) client.postMessage({ type: "news" });
+  const options = {
+    body: message.body,
+    tag: message.id, // A newer one about the same conversation takes the place of the one before.
+    renotify: true,
+    requireInteraction: message.waiting,
+    icon: `${HOME}icon-192.png`,
+    badge: `${HOME}badge-96.png`,
+    data: { path: message.path },
+  };
+  await self.registration.showNotification(message.title, options);
+}
+
+self.addEventListener("push", (event) => {
+  if (event.data) event.waitUntil(announce(event.data.json()));
+});
+
+/** Opens what the notification is about, in the app's window if there is one. */
+async function open(path: string) {
+  const all = (await windows()).filter(inApp);
+  const client = all.find((c) => c.focused) ?? all[0];
+  if (!client) {
+    await self.clients.openWindow(HOME + path.slice(1));
+    return;
+  }
+  await client.focus().catch(() => {});
+  // The page goes there by itself, which keeps what someone was writing. If it doesn't answer, it is loading or stuck.
+  const { port1, port2 } = new MessageChannel();
+  const heard = new Promise<boolean>((resolve) => {
+    port1.onmessage = () => resolve(true);
+    setTimeout(() => resolve(false), 1000);
+  });
+  client.postMessage({ type: "open", path }, [port2]);
+  if (!(await heard)) await client.navigate(HOME + path.slice(1));
+}
+
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  event.waitUntil(open(event.notification.data.path));
+});
+
 self.addEventListener("fetch", (event) => {
   const { request } = event;
   const { origin, pathname } = new URL(request.url);

@@ -1,3 +1,4 @@
+import { untrack } from "svelte";
 import {
   api,
   type Approval,
@@ -43,8 +44,14 @@ export class Chat {
   /** What the agent wants to know before it goes on. Only in a quick prompt. */
   question = $state.raw<Question | null>(null);
 
+  /** Something was added that the person may not have seen. See `onScreen`. */
+  news = $state(false);
+
   /** The agent has asked for permission. */
   waiting = $derived(this.items.some((i) => i.kind === "call" && i.approval));
+
+  /** The server is being told that this was seen. */
+  telling = false;
 
   #source: EventSource | null = null;
   #text = "";
@@ -65,7 +72,7 @@ export class Chat {
     return this.activity !== null;
   }
 
-  #show({ id, title, model_id, messages, run_id }: Conversation) {
+  #show({ id, title, model_id, messages, run_id, note, unread }: Conversation) {
     this.id = id;
     this.title = title;
     this.modelId = model_id;
@@ -85,7 +92,11 @@ export class Chat {
         if (block.type === "tool_result") finishCall(items, block);
       }
     }
+    // Without an answer at the end, the note says why, such as an error that happened while nobody was looking.
+    if (!this.quick && !run_id && note && messages.at(-1)?.role !== "assistant")
+      items.push({ kind: "notice", text: note });
     this.items = items.flatMap(asConversation);
+    if (unread) this.news = true;
     if (run_id) this.#follow(run_id);
   }
 
@@ -209,6 +220,7 @@ export class Chat {
     if (event.type === "question") {
       if (!event.written) items.push({ kind: "answer", text: event.text });
       this.question = event;
+      this.news = true;
       this.#act("idle", "Waiting for your answer", event.at);
     }
     if (event.type === "question_done") {
@@ -228,6 +240,7 @@ export class Chat {
     if (event.type === "approval") {
       const item = findCall(items, event.id);
       if (item) item.approval = event;
+      this.news = true;
       this.#act("idle", "Waiting for your answer", event.at);
     }
     if (event.type === "approval_done") {
@@ -253,6 +266,7 @@ export class Chat {
       if (event.status === "stopped") items.push({ kind: "notice", text: event.note ?? "Stopped." });
       this.close();
       this.finished = event.status === "done";
+      this.news = true;
       setTimeout(() => (this.finished = false), 2500);
       app.act(this.reload);
       const scheduled = (i: Item) => i.kind === "call" && i.call.name.includes("schedule");
@@ -274,6 +288,31 @@ export class Chat {
     else this.items.push({ kind: "answer", text: part });
     if (this.#text) this.#frame = requestAnimationFrame(() => this.#draw());
   }
+}
+
+/**
+ * For an effect of whatever draws the chat. While the chat is on screen, what is new in it counts as seen, and the server
+ * sends no notification about it.
+ */
+export function onScreen(chat: Chat) {
+  const { news } = chat;
+  const listed = app.news.some((n) => n.id === chat.id);
+  const look = () => {
+    if (document.visibilityState !== "visible" || !chat.id) return;
+    if (news) {
+      chat.news = false;
+      chat.telling = true;
+      app
+        .see([chat.id])
+        .catch(() => {})
+        .finally(() => (chat.telling = false));
+    } else if (listed && !chat.telling) {
+      chat.refresh().catch(() => {}); // It went on somewhere else, such as on another device.
+    }
+  };
+  untrack(look);
+  document.addEventListener("visibilitychange", look);
+  return () => document.removeEventListener("visibilitychange", look);
 }
 
 const ASK_USER = "ask_user";

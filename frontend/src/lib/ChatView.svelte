@@ -5,7 +5,7 @@
   import { api } from "./api.ts";
   import { app } from "./app.svelte.ts";
   import { at } from "./at.ts";
-  import { forget, type Chat } from "./chat.svelte.ts";
+  import { forget, onScreen, type Chat } from "./chat.svelte.ts";
   import Composer from "./Composer.svelte";
   import Icon from "./Icon.svelte";
   import Messages from "./Messages.svelte";
@@ -23,10 +23,9 @@
 
   $effect(() => {
     app.chatPath = path;
-    app.chatVisible = true;
-    if (chat.id) app.unread.delete(chat.id);
-    return () => (app.chatVisible = false);
   });
+
+  $effect(() => onScreen(chat));
 
   $effect(() => {
     draft.model ||= chat.modelId || app.config?.default_model || "";

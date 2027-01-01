@@ -8,6 +8,11 @@
   import { soon } from "./format.ts";
   import Icon, { type IconName } from "./Icon.svelte";
   import { rise } from "./motion.ts";
+  import NewsList from "./NewsList.svelte";
+  import { push } from "./push.svelte.ts";
+
+  /** How much of what is new fits above the tiles on a phone. */
+  const SHOWN = 3;
 
   type Tile = {
     path: string;
@@ -73,9 +78,27 @@
 <svelte:head><title>Agent</title></svelte:head>
 
 <div class="home">
-  <Bot size={88} follow />
+  <div class={["bot", { busy: app.news.length }]}><Bot size={88} follow /></div>
   <h1>What can I do for you?</h1>
-  <ul>
+  {#if app.news.length}
+    <section aria-label="New for you">
+      <NewsList entries={app.news.slice(0, SHOWN)} />
+      {#if app.news.length > SHOWN}
+        <a class="all" href={at("/notifications")}>Show all {app.news.length}</a>
+      {/if}
+    </section>
+  {/if}
+  {#if push.offered && (app.chats.length || app.schedules.length)}
+    <div class="offer">
+      <Icon name="bell" />
+      <span>Get a notification when an answer is there and you aren't looking?</span>
+      <div>
+        <button class="primary" onclick={() => app.act(() => push.switchOn())}>Turn on</button>
+        <button class="ghost" onclick={() => push.decline()}>Not now</button>
+      </div>
+    </div>
+  {/if}
+  <ul class="tiles">
     {#each tiles as { path, icon, title, text, last }, i (path)}
       <li in:fly|global={{ ...rise(16), delay: 60 * i }}>
         <a class="open" href={at(path)}>
@@ -112,7 +135,35 @@
     letter-spacing: -0.02em;
     text-align: center;
   }
-  ul {
+  /* On a phone, what is new takes its place, so that the tiles stay within reach. */
+  @media (max-width: 760px) {
+    .bot.busy {
+      display: none;
+    }
+  }
+  section,
+  .offer {
+    width: min(38rem, 100%);
+  }
+  .all {
+    display: block;
+    padding: 0.6rem 0.9rem 0;
+    color: var(--accent);
+  }
+  .offer {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem 0.7rem;
+    padding: 0.7rem 0.9rem;
+    line-height: 1.4;
+    border: 1px dashed var(--line);
+    border-radius: 16px;
+  }
+  .offer span {
+    flex: 1 1 14rem;
+  }
+  .tiles {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(9.5rem, 1fr));
     gap: 0.9rem;
@@ -121,7 +172,7 @@
     padding: 0;
     list-style: none;
   }
-  li {
+  .tiles li {
     display: flex;
     flex-direction: column;
     min-width: 0;
@@ -132,7 +183,7 @@
     box-shadow: var(--shadow);
     transition: border-color 0.15s;
   }
-  li:hover {
+  .tiles li:hover {
     border-color: var(--accent);
   }
   a {

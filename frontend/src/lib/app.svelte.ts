@@ -1,16 +1,17 @@
-import { SvelteSet } from "svelte/reactivity";
 import {
   api,
   ApiError,
   upload,
   type ChatSummary,
   type Config,
+  type News,
   type QuickEntry,
   type Schedule,
   type StoredFile,
 } from "./api.ts";
 import { at } from "./at.ts";
 import { isImage, downloadUrl } from "./format.ts";
+import { tidyNotifications } from "./push.svelte.ts";
 import { takeShares } from "./share.ts";
 
 export type Attachment = {
@@ -78,8 +79,8 @@ class App {
   /** Quick prompts, the newest first. */
   history = $state.raw<QuickEntry[]>([]);
   schedules = $state.raw<Schedule[]>([]);
-  /** Chats whose answer finished while another page was open. */
-  unread = new SvelteSet<string>();
+  /** What this person hasn't seen, and open questions, which come first. */
+  news = $state.raw<News[]>([]);
   toast = $state("");
   signIn = $state.raw<{ label: string; url: string; host: string } | null>(null);
   theme = $state<Theme>("auto");
@@ -90,9 +91,8 @@ class App {
   /** The server can't be reached. */
   offline = $state(false);
   installPrompt = $state.raw<InstallPrompt | null>(null);
-  /** The page of the chat that was open last, and whether it is on screen. */
+  /** The page of the chat that was open last. */
   chatPath = $state("/new");
-  chatVisible = $state(false);
 
   #drafts = new Map<string, Draft>();
   #timer: ReturnType<typeof setTimeout> | undefined;
@@ -124,13 +124,7 @@ class App {
   };
 
   loadChats = async () => {
-    const chats = await api<ChatSummary[]>("/api/conversations");
-    const working = new Set(this.chats.filter((c) => c.running).map((c) => c.id));
-    for (const { id, running } of chats) {
-      const open = this.chatVisible && this.chatPath === `/chat/${id}`;
-      if (working.has(id) && !running && !open) this.unread.add(id);
-    }
-    this.chats = chats;
+    this.chats = await api<ChatSummary[]>("/api/conversations");
   };
 
   loadHistory = async () => {
@@ -140,6 +134,17 @@ class App {
   loadSchedules = async () => {
     this.schedules = await api<Schedule[]>("/api/schedules");
   };
+
+  loadNews = async () => {
+    this.news = await api<News[]>("/api/notifications");
+    await tidyNotifications(this.news.map((n) => n.id));
+  };
+
+  /** Notes that the person has seen what is new in these conversations. Open questions stay in the list. */
+  async see(ids: string[]) {
+    await api("/api/notifications/seen", { method: "POST", body: { ids } });
+    await Promise.all([this.loadNews(), this.loadSchedules()]);
+  }
 
   /** Puts what other apps shared into the message box of a new chat. Returns whether there was anything. */
   async receiveShares() {
