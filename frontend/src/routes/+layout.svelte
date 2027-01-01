@@ -134,6 +134,11 @@
       <button class="ghost icon toggle" aria-label="Menu" aria-expanded={open} onclick={() => (open = !open)}>
         <Icon name="menu" />
       </button>
+      {#if !isStart(page.url)}
+        <a class="button ghost icon home" href={at("/")} aria-label="Home" title="Home">
+          <Icon name="home" />
+        </a>
+      {/if}
       {#if bell}
         <a
           class="button ghost icon news"
@@ -247,6 +252,7 @@
     }
   }
   .toggle,
+  .home,
   .news,
   .scrim {
     display: none;
@@ -319,6 +325,14 @@
       left: 0.6rem;
       z-index: 2;
     }
+    .home {
+      display: grid;
+      position: absolute;
+      top: 0.55rem;
+      left: 3.1rem;
+      z-index: 2;
+      color: inherit;
+    }
     /* The menu is out of sight here, so the page itself has to say that something is new. */
     .news {
       display: grid;
@@ -328,9 +342,9 @@
       z-index: 2;
       color: inherit;
     }
-    /* Leaves room for the menu button and the bell. */
+    /* Leaves room for the menu and home buttons and the bell. */
     main > :global(header) {
-      padding-left: 3.9rem;
+      padding-left: 6.2rem;
     }
     main.bell > :global(header) {
       padding-right: 3.5rem;

@@ -1,5 +1,6 @@
 <script lang="ts" module>
   const PATHS = {
+    home: "M4 11.500L12 4.500l8 7M6.500 10v9.500h11V10M10 19.500v-5.500h4v5.500",
     plus: "M12 5v14M5 12h14",
     search: "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-4-4",
     file: "M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5",
