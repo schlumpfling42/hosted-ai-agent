@@ -103,8 +103,8 @@ and gives up when one goes unanswered for ten minutes.
 Close the panel at any time: with the cross, by pressing next to it, or with Escape or the back button. Work in progress
 goes on. If the agent was waiting for an answer, closing the panel cancels the request.
 
-"History" lists what you asked and what came of it. "Continue as a chat" turns an entry into a normal chat. For longer
-work, or with files, start with "New chat".
+What you asked and what came of it is in the [history](#history). "Continue as a chat" turns an entry into a normal chat.
+For longer work, or with files, start with "New chat".
 
 How well it guesses depends on the model. Good names in Home Assistant, or under `devices` in `config.yaml`, save questions.
 
@@ -155,6 +155,13 @@ can say "Add milk to my groceries list" in any chat.
 
 To get a checklist every morning, say "Every morning at 6, check my mail and calendar, and make a checklist for the day".
 It is in the result of each run, and goes when you delete the result.
+
+### History
+
+"History" has everything in one list, the newest first: chats, quick prompts, results of scheduled tasks, and files. Press
+one of the kinds at the top to see only those, or type to find something by its title, its answer's first lines or its
+file name. Press an entry to open it. Files other than Markdown are downloaded. The trash can deletes an entry as it does
+on the other pages, and asks first if it is a chat or if files go with it.
 
 ### Notifications
 

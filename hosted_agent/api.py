@@ -4,14 +4,14 @@ import json
 import logging
 import re
 from collections.abc import Iterable
-from datetime import UTC
+from datetime import UTC, datetime
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import FileResponse, RedirectResponse, StreamingResponse
 from mcp.client.oauth import OAuthError, PreRegistrationRequiredError
 from pydantic import AwareDatetime, BaseModel, Field
-from sqlalchemy import select, update
+from sqlalchemy import case, or_, select, update
 
 from .accounts import SignInError
 from .auth import Identity, current
@@ -306,6 +306,58 @@ async def send_message(conversation_id: str, body: NewMessage, request: Request,
         state.runs.release(run)
         raise
     return {"run_id": run.id}
+
+
+# --- History ---
+
+
+@router.get("/history")
+async def list_history(
+    request: Request,
+    me: Me,
+    only: Annotated[Literal["chat", "quick", "scheduled", "file"] | None, Query(alias="kind")] = None,
+    search: Annotated[PlainText, Query(max_length=200)] = "",
+    limit: Annotated[int, Query(ge=1, le=10_000)] = 100,
+) -> dict[str, Any]:
+    """Chats, quick prompts, results of scheduled tasks and files in one list, the newest first. `more` says
+    whether there are older ones. Each part is read up to the limit, which is enough to merge them."""
+    wanted = search.strip()
+    found: list[tuple[datetime, dict[str, Any]]] = []
+    async with request.app.state.db.session() as session:
+        if only != "file":
+            # A chat counts from its last message, and the others from when they were started.
+            at = case((Conversation.quick, Conversation.created_at), else_=Conversation.updated_at)
+            query = select(Conversation).where(
+                Conversation.user_id == me.user.id,
+                # A quick prompt without an outcome was never sent.
+                or_(Conversation.quick.is_(False), Conversation.outcome.is_not(None)),
+            )
+            if only == "chat":
+                query = query.where(Conversation.quick.is_(False))
+            elif only:
+                scheduled = Conversation.schedule_id.is_not(None)
+                query = query.where(Conversation.quick, scheduled if only == "scheduled" else ~scheduled)
+            if wanted:
+                query = query.where(
+                    or_(
+                        Conversation.title.icontains(wanted, autoescape=True),
+                        Conversation.note.icontains(wanted, autoescape=True),
+                    )
+                )
+            rows = list(await session.scalars(query.order_by(at.desc()).limit(limit + 1)))
+            files = await request.app.state.files.count_belonging([c.id for c in rows])
+            for c in rows:
+                entry = _quick_entry(request, c) if c.quick else _summary(request, c)
+                more = {"kind": kind(c), "path": path(c, entry["running"]), "files": files.get(c.id, 0)}
+                found.append((c.created_at if c.quick else c.updated_at, {**entry, **more}))
+        if only in (None, "file"):
+            query = select(StoredFile).where(StoredFile.user_id == me.user.id)
+            if wanted:
+                query = query.where(StoredFile.name.icontains(wanted, autoescape=True))
+            stored = await session.scalars(query.order_by(StoredFile.created_at.desc()).limit(limit + 1))
+            found += [(f.created_at, {**_file(f), "kind": "file"}) for f in stored]
+    found.sort(key=lambda item: item[0], reverse=True)
+    return {"entries": [{**entry, "at": at} for at, entry in found[:limit]], "more": len(found) > limit}
 
 
 # --- Notifications ---

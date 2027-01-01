@@ -72,7 +72,7 @@
       icon: "bolt",
       title: "Quick prompt",
       text: "One request, done right away",
-      last: newest(app.history, (e) => (e.running ? "/quick" : "/history")),
+      last: newest(app.history, (e) => (e.running ? "/quick" : `/history/${e.id}`)),
     },
     ...(canSee().length ? [photo] : []),
     {

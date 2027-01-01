@@ -58,6 +58,23 @@ export type QuickEntry = ChatSummary & {
   files: number;
 };
 
+/** Anything in the history. `at` is when a chat last went on, or when something else was started or made. */
+export type PastEntry = { at: string } & (
+  | ({ kind: "file" } & StoredFile)
+  | ({
+      kind: "chat" | "quick" | "scheduled";
+      /** The page that shows it. */
+      path: string;
+      files: number;
+    } & ChatSummary &
+      Partial<Pick<QuickEntry, "outcome">>)
+);
+export type Past = {
+  entries: PastEntry[];
+  /** There are older ones. */
+  more: boolean;
+};
+
 /** Something that this person hasn't seen, or a question that is still open. `id` is that of the conversation. */
 export type News = {
   id: string;

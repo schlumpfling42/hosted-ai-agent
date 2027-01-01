@@ -6,6 +6,8 @@ import {
   type Config,
   type News,
   type NoteSummary,
+  type Past,
+  type PastEntry,
   type QuickEntry,
   type Schedule,
   type StoredFile,
@@ -75,11 +77,22 @@ class Draft {
   }
 }
 
+/** How much of the history is on the page at first, and how much "Show more" adds. */
+const PAGE = 100;
+
 class App {
   config = $state.raw<Config | null>(null);
   chats = $state<ChatSummary[]>([]);
   /** Quick prompts, the newest first. */
   history = $state.raw<QuickEntry[]>([]);
+  /** What the history page shows, or null while it isn't open. */
+  past = $state.raw<Past | null>(null);
+  /** What the history page is narrowed down to. It survives a visit to one of the entries. */
+  pastFilter = $state<{ kind: PastEntry["kind"] | ""; search: string; limit: number }>({
+    kind: "",
+    search: "",
+    limit: PAGE,
+  });
   schedules = $state.raw<Schedule[]>([]);
   /** What this person hasn't seen, and open questions, which come first. */
   news = $state.raw<News[]>([]);
@@ -132,15 +145,27 @@ class App {
   #asked = new Map<string, number>();
 
   /** Leaves out an answer that a newer one is on its way for. It could bring back what was just deleted. */
-  async #load<T>(path: string, show: (answer: T) => unknown) {
+  async #load<T>(path: string, show: (answer: T) => unknown, query = "") {
     const turn = (this.#asked.get(path) ?? 0) + 1;
     this.#asked.set(path, turn);
-    const answer = await api<T>(path);
+    const answer = await api<T>(path + query);
     if (this.#asked.get(path) === turn) await show(answer);
   }
 
   loadChats = () => this.#load<ChatSummary[]>("/api/conversations", (chats) => (this.chats = chats));
   loadHistory = () => this.#load<QuickEntry[]>("/api/quick", (entries) => (this.history = entries));
+  loadPast = () => {
+    const { kind, search, limit } = this.pastFilter;
+    const query = new URLSearchParams({ search: search.trim(), limit: String(limit) });
+    if (kind) query.set("kind", kind);
+    return this.#load<Past>("/api/history", (past) => (this.past = past), `?${query}`);
+  };
+  /** Shows something else of the history, or more of it. */
+  filterPast(change: Partial<Pick<App["pastFilter"], "kind" | "search">> | "more") {
+    if (change === "more") this.pastFilter.limit += PAGE;
+    else Object.assign(this.pastFilter, { limit: PAGE, ...change });
+    return this.loadPast();
+  }
   loadSchedules = () => this.#load<Schedule[]>("/api/schedules", (schedules) => (this.schedules = schedules));
   loadNotes = () => this.#load<NoteSummary[]>("/api/notes", (notes) => (this.notes = notes));
   loadNews = () =>
@@ -149,11 +174,12 @@ class App {
       return tidyNotifications(news.map((n) => n.id));
     });
 
-  /** Everything that the start page and the menu show. Call it after deleting something, which can be in several lists. */
+  /** Everything that the start page, the menu and the open history show. Call it after deleting something, which can be in several lists. */
   loadLists = () =>
     Promise.all([
       this.loadChats(),
       this.loadHistory(),
+      this.past && this.loadPast(),
       this.loadSchedules(),
       this.loadNotes(),
       this.loadNews(),
