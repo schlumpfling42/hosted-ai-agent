@@ -23,6 +23,7 @@ from .config import Settings
 from .connectors import ConnectorService
 from .db import Database, User
 from .files import FileService
+from .notes import NoteService, NotesPlugin
 from .notifications import NotificationService
 from .plugins.loader import collect_tools, load_plugins
 from .runs import RunService
@@ -154,7 +155,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     accounts = PluginAccounts(db, settings, plugins)
     connectors = ConnectorService(db, settings, accounts)
     schedules = ScheduleService(db, settings)
-    tools = collect_tools([*plugins, SchedulePlugin(schedules)])
+    notes = NoteService(files)
+    tools = collect_tools([*plugins, SchedulePlugin(schedules), NotesPlugin(notes)])
     notifications = NotificationService(db, settings)
     runs = RunService(db, settings, files, connectors, tools, notifications)
     speech = SpeechService(settings, accounts.spoken_names)
@@ -184,6 +186,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     state.settings, state.db, state.files, state.plugins = settings, db, files, plugins
     state.connectors, state.runs, state.google = connectors, runs, auth.google_client(settings)
     state.speech, state.schedules, state.notifications = speech, schedules, notifications
+    state.notes = notes
 
     # Holds only the state of a Google sign-in that is under way. Login sessions are in the database.
     app.add_middleware(

@@ -5,6 +5,7 @@ import {
   type ChatSummary,
   type Config,
   type News,
+  type NoteSummary,
   type QuickEntry,
   type Schedule,
   type StoredFile,
@@ -82,6 +83,8 @@ class App {
   schedules = $state.raw<Schedule[]>([]);
   /** What this person hasn't seen, and open questions, which come first. */
   news = $state.raw<News[]>([]);
+  /** Markdown files, the last changed first. */
+  notes = $state.raw<NoteSummary[]>([]);
   /** Was just taken on the start page, for the panel that opens next. */
   photo = $state.raw<Photo | null>(null);
   toast = $state("");
@@ -136,6 +139,10 @@ class App {
 
   loadSchedules = async () => {
     this.schedules = await api<Schedule[]>("/api/schedules");
+  };
+
+  loadNotes = async () => {
+    this.notes = await api<NoteSummary[]>("/api/notes");
   };
 
   loadNews = async () => {

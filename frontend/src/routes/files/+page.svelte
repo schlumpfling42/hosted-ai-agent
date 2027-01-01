@@ -8,6 +8,7 @@
   import { downloadUrl, isImage, size, when } from "#lib/format.ts";
   import Icon from "#lib/Icon.svelte";
   import { quick, shuffle } from "#lib/motion.ts";
+  import { isNote } from "#lib/notes.ts";
   import Panel from "#lib/Panel.svelte";
   import Row from "#lib/Row.svelte";
   import type { PageProps } from "./$types";
@@ -26,6 +27,7 @@
     files = files.filter((f) => f.id !== file.id);
     try {
       await api(`/api/files/${file.id}`, { method: "DELETE" });
+      await app.loadNotes();
     } finally {
       await invalidate("app:files");
     }
@@ -49,6 +51,7 @@
               </span>
             {/if}
           {/snippet}
+          {#if isNote(file.name)}<a class="button" href={at(`/note/${file.id}`)}>Open</a>{/if}
           <button onclick={() => app.act(() => useInChat(file))}>Use in chat</button>
           <a
             class="button ghost icon"

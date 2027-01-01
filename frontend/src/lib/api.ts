@@ -3,6 +3,24 @@ import { at } from "./at.ts";
 export type FileInfo = { id: string; name: string; size: number };
 export type StoredFile = FileInfo & { mime: string; origin: string; created_at: string };
 
+/** A Markdown file, which people can read and change in the app. */
+export type NoteSummary = {
+  id: string;
+  name: string;
+  title: string;
+  /** The agent made it. */
+  generated: boolean;
+  changed_at: string;
+  /** Changes with the text. */
+  version: string;
+  /** How many boxes are ticked, and how many are not. */
+  done: number;
+  open: number;
+  /** The first thing that is still to do. */
+  next: string;
+};
+export type Note = NoteSummary & { text: string };
+
 export type ToolCall = { id: string; name: string; input: unknown };
 export type ToolResult = {
   id: string;

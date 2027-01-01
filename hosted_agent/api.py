@@ -15,6 +15,7 @@ from .auth import Identity, current
 from .connectors import Connector
 from .db import Conversation, Message, PlainText, Schedule, StoredFile, now
 from .files import FileTooLarge
+from .notes import MAX_NOTE, Note, NoteChanged, NoteError
 from .notifications import kind, path
 from .providers.base import IMAGE_TYPES
 from .push import Address, PushError
@@ -515,6 +516,60 @@ async def download_file(file_id: str, request: Request, me: Me) -> FileResponse:
 async def delete_file(file_id: str, request: Request, me: Me) -> None:
     if not await request.app.state.files.delete(me.user.id, file_id):
         raise HTTPException(404, "File not found")
+
+
+# --- Notes ---
+
+
+class NoteText(BaseModel):
+    text: PlainText = Field(max_length=MAX_NOTE)
+    version: str
+    """The version that was changed. It is refused if there is a newer one."""
+
+
+def _note(note: Note) -> dict[str, Any]:
+    return {
+        "id": note.file.id,
+        "name": note.file.name,
+        "title": note.title,
+        "generated": note.file.origin == "generated",
+        "changed_at": note.changed_at,
+        "version": note.version,
+        "done": note.done,
+        "open": len(note.open),
+        "next": note.open[0] if note.open else "",
+    }
+
+
+async def _find_note(request: Request, me: Identity, note_id: str) -> Note:
+    found = await request.app.state.notes.get(me.user.id, note_id)
+    if found is None:
+        raise HTTPException(404, "Note not found")
+    return found
+
+
+@router.get("/notes")
+async def list_notes(request: Request, me: Me) -> list[dict[str, Any]]:
+    """The Markdown files that were changed last, without their text."""
+    return [_note(n) for n in await request.app.state.notes.list_for(me.user.id)]
+
+
+@router.get("/notes/{note_id}")
+async def get_note(note_id: str, request: Request, me: Me) -> dict[str, Any]:
+    note = await _find_note(request, me, note_id)
+    return {**_note(note), "text": note.text}
+
+
+@router.put("/notes/{note_id}")
+async def save_note(note_id: str, body: NoteText, request: Request, me: Me) -> dict[str, Any]:
+    note = await _find_note(request, me, note_id)
+    if note.version != body.version:
+        raise HTTPException(409, str(NoteChanged()))
+    try:
+        note = await request.app.state.notes.save(note, body.text)
+    except NoteError as exc:
+        raise HTTPException(409 if isinstance(exc, NoteChanged) else 422, str(exc)) from None
+    return {**_note(note), "text": note.text}
 
 
 # --- Connectors ---

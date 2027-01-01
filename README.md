@@ -10,6 +10,8 @@ sign in with Google, chat with an agent, and give it files, plugins and connecto
 - **Photos:** take a picture of a letter, a plant or a label, and ask about it.
 - **Scheduled tasks:** "Check my mail every morning at 6 and tell me what is important". The agent does it by itself,
   and keeps the result for you.
+- **Lists and notes:** every Markdown file, such as a checklist that the agent writes each morning, opens in the app, where
+  you tick things off and edit it.
 - **Notifications:** your phone or computer tells you about an answer, a result or a question that you haven't seen, also
   while the app is closed.
 - **Chats:** stored in a database. An answer keeps going if you close the tab, and is there when you return.
@@ -129,6 +131,18 @@ results. A pause ends on a date, or when you resume the task. Deleting a task de
 - **If the service was off** at the time, the task runs when it is back, if that is within an hour. Otherwise the
   results say that it was missed. `SCHEDULE_CATCH_UP_MINUTES` in `.env` changes the hour.
 - A task starts fresh each time. It doesn't see the chat that it comes from, or its own earlier results.
+
+### Lists and notes
+
+Every Markdown file opens in a small panel: one that the agent made in a chat, a quick prompt or a scheduled task, and one
+that you uploaded. Tick things off, add to the list, or press the pencil to edit all of it. Changes are saved at once, and
+the file can still be downloaded.
+
+The start page has the two that were changed last, and the "Files" page has all of them. The agent knows them too, so you
+can say "Add milk to my groceries list" in any chat.
+
+To get a checklist every morning, say "Every morning at 6, check my mail and calendar, and make a checklist for the day".
+Each run makes a new one, and the old ones stay until you delete them on the "Files" page.
 
 ### Notifications
 
@@ -291,6 +305,7 @@ What the agent searches for goes to public search engines without a question.
 | `notifications.py`, `push.py` | What people haven't seen, and telling their devices about it |
 | `speech.py` | Speech to text for voice input |
 | `files.py` | File storage and text extraction |
+| `notes.py` | Markdown files that people tick off and edit, and the agent's tools for them |
 | `plugins/` | The plugin interface, the loader, and the built-in plugins |
 
 The web UI is in `frontend/`. It runs in the browser only, so Node.js is needed to build it but not to run the service.

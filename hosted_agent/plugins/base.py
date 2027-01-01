@@ -108,10 +108,15 @@ class Tool:
     """Says what the arguments stand for, when the user is asked."""
 
 
+OUTSIDE_TOOLS = ("web_search", "read_web_page", "read_note")
+
+
 def has_outside_text(history: list[HistoryMessage]) -> bool:
-    """Whether a web page or a connector had a chance to talk the agent into something."""
+    """Whether a web page or a connector had a chance to talk the agent into something.
+
+    Notes count too, because a scheduled task may have written one from mail."""
     return any(
-        b["type"] == "tool_call" and (b["name"] in ("web_search", "read_web_page") or "__" in b["name"])
+        b["type"] == "tool_call" and (b["name"] in OUTSIDE_TOOLS or "__" in b["name"])
         for message in history
         for b in message.blocks
     )

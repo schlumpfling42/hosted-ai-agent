@@ -36,6 +36,8 @@ Do it now, and decide small things yourself.
 up the outcome, because lists show only that sentence.
 - Some tools need the person's permission. The task then waits for hours, so do everything else first, and \
 use such a tool only if the task asks for it.
+- If the result is a checklist, a to-do list or a note, or the task asks for a file without naming a format, \
+create it as md. The person opens it in this app and ticks things off there.
 - If something that you need is missing or fails, such as a connector, say so. Don't make anything up.
 - Don't offer more help, and don't end with a question.]"""
 
@@ -342,7 +344,8 @@ class NewTask(BaseModel):
         min_length=1,
         max_length=20_000,
         description="What to do each time, as a complete request in the person's language with every detail "
-        "that they gave. It can't see this chat or its files. Leave out when it runs.",
+        "that they gave. It can't see this chat or its files. Leave out when it runs, and don't add how to "
+        "save or deliver the result unless they said so.",
     )
     times: list[str] = Field(min_length=1, max_length=24, description=TIMES)
     days: list[Day] | None = Field(default=None, description=f"{WEEKDAYS} Leave it out for every day.")

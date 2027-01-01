@@ -6,7 +6,7 @@
   import { app } from "./app.svelte.ts";
   import { at } from "./at.ts";
   import Bot from "./Bot.svelte";
-  import { soon } from "./format.ts";
+  import { soon, when } from "./format.ts";
   import Icon, { type IconName } from "./Icon.svelte";
   import { rise } from "./motion.ts";
   import NewsList from "./NewsList.svelte";
@@ -15,6 +15,10 @@
 
   /** How much of what is new fits above the tiles on a phone. */
   const SHOWN = 3;
+  const SHOWN_NOTES = 2;
+
+  /** A file that someone only uploaded for a chat isn't a note to come back to, unless it has things to tick. */
+  const notes = $derived(app.notes.filter((n) => n.generated || n.done + n.open).slice(0, SHOWN_NOTES));
 
   type Tile = {
     path: string;
@@ -106,6 +110,22 @@
       {/if}
     </section>
   {/if}
+  {#if notes.length}
+    <section class="notes" aria-label="Lists and notes">
+      {#each notes as { id, title, done, open, next, changed_at } (id)}
+        <a href={at(`/note/${id}`)}>
+          <span class="mark"><Icon name={done + open ? "list" : "text"} /></span>
+          <span class="what">
+            <strong>{title}</strong>
+            <span class="hint">
+              {next ? `Next: ${next}` : done ? "All done" : when(changed_at)}
+            </span>
+          </span>
+          {#if done + open}<span class="count">{done} of {done + open}</span>{/if}
+        </a>
+      {/each}
+    </section>
+  {/if}
   {#if push.offered && (app.chats.length || app.schedules.length)}
     <div class="offer">
       <Icon name="bell" />
@@ -170,6 +190,49 @@
   section,
   .offer {
     width: min(38rem, 100%);
+  }
+  .notes {
+    overflow: clip; /* Unlike hidden, this doesn't let the grid squeeze it when the page is full. */
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 22px;
+    box-shadow: var(--shadow);
+  }
+  .notes a {
+    display: flex;
+    align-items: center;
+    gap: 0.9rem;
+    padding: 0.75rem 1.1rem;
+    line-height: 1.4;
+  }
+  .notes a + a {
+    border-top: 1px solid var(--line);
+  }
+  .notes a:hover {
+    background: color-mix(in srgb, var(--ink) 5%, transparent);
+  }
+  .mark {
+    display: grid;
+    color: var(--accent);
+  }
+  .what {
+    flex: 1;
+    min-width: 0;
+    display: grid;
+  }
+  .what > * {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .what strong {
+    font: 600 1rem/1.4 var(--body);
+  }
+  .count {
+    flex: none;
+    font-size: 0.9rem;
+    font-variant-numeric: tabular-nums;
+    color: var(--muted);
   }
   .all {
     display: block;
