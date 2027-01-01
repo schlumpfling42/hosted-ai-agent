@@ -120,7 +120,8 @@ export type Connector = {
 };
 
 export type Config = {
-  models: { id: string; label: string }[];
+  /** `vision` means that the model can look at pictures. */
+  models: { id: string; label: string; vision: boolean }[];
   default_model: string;
   voice: boolean;
   voice_language: string;

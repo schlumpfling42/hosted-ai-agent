@@ -12,6 +12,7 @@ import {
 import { at } from "./at.ts";
 import { isImage, downloadUrl } from "./format.ts";
 import { tidyNotifications } from "./push.svelte.ts";
+import type { Photo } from "./photo.ts";
 import { takeShares } from "./share.ts";
 
 export type Attachment = {
@@ -81,6 +82,8 @@ class App {
   schedules = $state.raw<Schedule[]>([]);
   /** What this person hasn't seen, and open questions, which come first. */
   news = $state.raw<News[]>([]);
+  /** Was just taken on the start page, for the panel that opens next. */
+  photo = $state.raw<Photo | null>(null);
   toast = $state("");
   signIn = $state.raw<{ label: string; url: string; host: string } | null>(null);
   theme = $state<Theme>("auto");

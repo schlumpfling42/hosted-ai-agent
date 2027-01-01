@@ -2,6 +2,7 @@
   import { flip } from "svelte/animate";
   import { onDestroy, tick } from "svelte";
   import { scale } from "svelte/transition";
+  import type { Config } from "./api.ts";
   import { app } from "./app.svelte.ts";
   import Icon from "./Icon.svelte";
   import { quick, shuffle } from "./motion.ts";
@@ -16,6 +17,7 @@
     placeholder?: string;
     /** Whether it takes files too. */
     files?: boolean;
+    models?: Config["models"];
   };
   let {
     draft,
@@ -25,6 +27,7 @@
     setModel = () => {},
     placeholder = "Message the agent",
     files = true,
+    models = app.config?.models ?? [],
   }: Props = $props();
   const voice = new Voice();
   const HINTS = {
@@ -44,7 +47,6 @@
 
   const uploading = $derived(draft.files.some((f) => !f.id));
   const ready = $derived(!uploading && (draft.text.trim() !== "" || draft.files.length > 0));
-  const models = $derived(app.config?.models ?? []);
 
   export function focus() {
     area.focus();

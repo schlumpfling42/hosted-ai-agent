@@ -96,7 +96,7 @@ publishes needs no rule.
 
 `config.yaml` works as it is. For a better fit, set these two for the model:
 
-- `vision: true`, if it can look at images.
+- `vision: true`, if it can look at images. The "Photo" tile on the start page needs it.
 - `context_tokens`, to a bit less than the server's limit. With a limit of 131,072 tokens, 90,000 leaves enough room.
 
 ## 5. Start it and check it
