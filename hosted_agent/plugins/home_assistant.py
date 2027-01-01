@@ -459,6 +459,14 @@ class HomeAssistantPlugin(AccountPlugin):
             )
         return devices
 
+    async def spoken_names(self, account: dict[str, Any]) -> list[str]:
+        devices = await self._devices(account)
+        controlled = {domain for uses in ACTIONS.values() for domain in uses} - {"automation", "button"}
+        # What people control comes first. A home can have hundreds of sensors.
+        ordered = sorted(devices.values(), key=lambda d: (d.domain not in controlled, d.area, d.name))
+        # A name that is only an id, such as sensor.0x12ab, is not what people say.
+        return [name for d in ordered for name in (d.name, d.area) if name and name != d.id]
+
     def _offered(self, id: str, area: str, entry: dict[str, Any]) -> bool:
         settings = self.settings
         if id in settings.devices:

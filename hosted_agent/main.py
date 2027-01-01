@@ -150,11 +150,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         settings.max_storage_mb_per_user * 1_000_000,
     )
     plugins = load_plugins(settings.plugins_dir, settings.app.plugins)
-    connectors = ConnectorService(db, settings, PluginAccounts(db, settings, plugins))
+    accounts = PluginAccounts(db, settings, plugins)
+    connectors = ConnectorService(db, settings, accounts)
     schedules = ScheduleService(db, settings)
     tools = collect_tools([*plugins, SchedulePlugin(schedules)])
     runs = RunService(db, settings, files, connectors, tools)
-    speech = SpeechService(settings)
+    speech = SpeechService(settings, accounts.spoken_names)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:

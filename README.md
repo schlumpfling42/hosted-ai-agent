@@ -74,9 +74,16 @@ your words are added to it and nothing is sent. To check every message first, sw
 on the Account page. Your words then appear while you speak, and wait for you to correct and send them. The agent still asks on the screen before
 [risky actions](#what-the-agent-asks-first), and speech can't answer that question.
 
-Recordings go only to the speech server, and the agent doesn't store them. `SPEECH_MODEL` picks another
-[faster-whisper](https://huggingface.co/Systran) model: a larger one understands more and is slower. Browsers allow the
+Recordings go only to the speech server, and the agent doesn't store them. Browsers allow the
 microphone only on `https` addresses and on localhost.
+
+If it often gets words wrong:
+
+- Set `SPEECH_LANGUAGE`, such as `en`, if everyone speaks the same language.
+- Set `SPEECH_MODEL` to `deepdml/faster-whisper-large-v3-turbo-ct2`. It makes fewer mistakes, but needs 2 GB of memory
+  and more time.
+- Sign in to Home Assistant on the Connectors page. The speech server then gets the names of your devices and rooms, and
+  recognizes them much better.
 
 ### Quick prompts
 

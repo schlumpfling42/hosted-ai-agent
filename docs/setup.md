@@ -226,6 +226,9 @@ SPEECH_BASE_URL=http://speech:8000/v1
 Run `docker compose up -d`. At its first start, the speech server downloads a model of about 460 MB. It is ready when
 `docker compose logs speech` shows "Application startup complete". It needs about 600 MB of memory and 4 GB of disk.
 
+If everyone speaks the same language, set `SPEECH_LANGUAGE` too, such as `en`. For fewer mistakes, see
+[Voice input](../README.md#voice-input).
+
 ## 9. Add Home Assistant
 
 1. In Home Assistant, expose the devices that the agent may use to Assist.
