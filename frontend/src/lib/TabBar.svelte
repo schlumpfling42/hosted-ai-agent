@@ -5,8 +5,6 @@
   import { app } from "./app.svelte.ts";
   import { at } from "./at.ts";
   import Icon from "./Icon.svelte";
-  import { canSee } from "./photo.ts";
-  import { snap } from "./quick.ts";
 
   const open = $derived(page.state.menu);
 
@@ -40,9 +38,6 @@
     <span><Icon name="chat" size={22} /></span> Chats
   </button>
   <a href={at("/quick")}><span><Icon name="bolt" size={22} /></span> Quick</a>
-  {#if canSee().length}
-    <a href={at("/photo")} onclick={snap}><span><Icon name="camera" size={22} /></span> Photo</a>
-  {/if}
   <button class={{ on: shown === "more" }} aria-expanded={open === "more"} onclick={() => toggle("more")}>
     <span><Icon name="menu" size={22} /></span> More
   </button>
@@ -57,10 +52,9 @@
       position: relative;
       z-index: 10;
       display: grid;
-      grid-auto-flow: column;
-      grid-auto-columns: minmax(0, 1fr);
+      grid-template-columns: repeat(4, 1fr);
       height: var(--bar);
-      padding: 0 0.3rem env(safe-area-inset-bottom);
+      padding: 0 0.5rem env(safe-area-inset-bottom);
       background: var(--sunken);
       border-top: 1px solid var(--line);
     }
