@@ -11,11 +11,12 @@ from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import ColumnElement, Select, delete, exists, func, or_, select
+from sqlalchemy import ColumnElement, Select, and_, delete, exists, func, or_, select
 from sqlalchemy.orm import aliased
 
 from .db import Conversation, ConversationFile, Database, StoredFile, new_id
 from .plugins.base import ToolError
+from .providers.base import IMAGE_TYPES
 
 logger = logging.getLogger(__name__)
 MAX_TEXT = 2_000_000
@@ -36,7 +37,9 @@ def _made_in(*columns: Any) -> Select[Any]:
         .select_from(ConversationFile)
         .join(StoredFile, StoredFile.id == ConversationFile.file_id)
         .join(Conversation, Conversation.id == ConversationFile.conversation_id)
-        .where(or_(StoredFile.origin == "generated", Conversation.quick))
+        .where(
+            or_(StoredFile.origin == "generated", and_(Conversation.quick, StoredFile.mime.in_(IMAGE_TYPES)))
+        )
     )
 
 
@@ -136,6 +139,14 @@ class FileService:
         async with self.db.session.begin() as session:
             for file_id in file_ids:
                 await session.merge(ConversationFile(conversation_id=conversation_id, file_id=file_id))
+
+    async def share(self, conversation_id: str, file_id: str) -> None:
+        """Keep a file for this conversation too. One that is in no conversation any more stays on its own, so
+        that it isn't deleted with a conversation that only changed it."""
+        async with self.db.session() as session:
+            used = await session.scalar(select(exists().where(ConversationFile.file_id == file_id)))
+        if used:
+            await self.link(conversation_id, [file_id])
 
     async def delete(self, user_id: str, file_id: str) -> bool:
         async with self.db.session.begin() as session:
