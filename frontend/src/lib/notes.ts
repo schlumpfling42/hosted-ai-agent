@@ -1,0 +1,92 @@
+import { lexer, type Token, type Tokens } from "marked";
+import { api, ApiError, type Note } from "./api.ts";
+
+export const MARKED = { gfm: true, breaks: true };
+
+/** Whether the app can open the file instead of only downloading it. */
+export const isNote = (name: string) => /\.(md|markdown)$/i.test(name);
+
+/** The boxes in a text that can be ticked, in the order in which they appear. */
+export function boxes(tokens: Token[]): Tokens.Checkbox[] {
+  return tokens.flatMap((token) => {
+    if (token.type === "checkbox") return [token as Tokens.Checkbox];
+    if (token.type === "list") return (token as Tokens.List).items.flatMap((item) => boxes(item.tokens));
+    return "tokens" in token && token.tokens ? boxes(token.tokens) : [];
+  });
+}
+
+const ticks = (source: string) => boxes(lexer(source, MARKED)).map((box) => box.checked);
+
+const BOX = /^((?:[ \t]|>|[-*+][ \t]|\d+[.)][ \t])*(?:[-*+]|\d+[.)])[ \t]+\[)([ xX])(?=\][ \t])/gm;
+
+/** Ticks or unticks one box, and leaves the rest of the text as it is. Returns null if that can't be done. */
+export function toggle(source: string, index: number): string | null {
+  const before = ticks(source);
+  if (index >= before.length) return null;
+  const wanted = before.map((ticked, i) => (i === index) !== ticked).join();
+  // Something in a code block looks like a box too, so see which change has the right effect.
+  const found = [...source.matchAll(BOX)];
+  for (const match of [...found.slice(index), ...found.slice(0, index)]) {
+    const at = match.index + match[1].length;
+    const changed = source.slice(0, at) + (match[2] === " " ? "x" : " ") + source.slice(at + 1);
+    if (ticks(changed).join() === wanted) return changed;
+  }
+  return null;
+}
+
+/** Puts one more thing to do after the last one, or at the end. */
+export function addItem(source: string, text: string): string {
+  const lines = source.trimEnd().split("\n");
+  const count = ticks(source).length;
+  const item = `- [ ] ${text.replace(/\s+/g, " ").trim()}`;
+  const last = lines.findLastIndex((line) => /^([-*+]|\d+[.)])[ \t]+\[[ xX]\][ \t]/.test(line));
+  if (last >= 0) {
+    let end = last + 1;
+    while (end < lines.length && /^[ \t]+\S/.test(lines[end])) end++;
+    const marker = lines[last].match(/^[-*+]/)?.[0];
+    const added = [...lines.slice(0, end), marker ? marker + item.slice(1) : item, ...lines.slice(end)];
+    const result = `${added.join("\n")}\n`;
+    if (ticks(result).length === count + 1) return result;
+  }
+  const start = source.trimEnd();
+  return `${start}${start ? "\n\n" : ""}${item}\n`;
+}
+
+/** Saves a change. If the note was changed elsewhere, makes the same change to the newest version. */
+export async function change(note: Note, edit: (text: string) => string | null): Promise<Note> {
+  const path = `/api/notes/${note.id}`;
+  for (let tries = 0; ; tries++) {
+    const text = edit(note.text);
+    if (text === null) return note;
+    try {
+      return await api<Note>(path, { method: "PUT", body: { text, version: note.version } });
+    } catch (error) {
+      if (!(error instanceof ApiError && error.status === 409) || tries === 3) throw error;
+      note = await api<Note>(path);
+    }
+  }
+}
+
+/** Ticks or unticks the box that has this text, also if it has moved in the meantime. */
+export function setTick(source: string, index: number, label: string, ticked: boolean): string | null {
+  const all = labels(source);
+  const at = all[index]?.label === label ? index : all.findIndex((box) => box.label === label);
+  return at < 0 || all[at].ticked === ticked ? null : toggle(source, at);
+}
+
+/** What is written next to each box. */
+export function labels(source: string): { label: string; ticked: boolean }[] {
+  const items = (tokens: Token[]): Tokens.ListItem[] =>
+    tokens.flatMap((token) => {
+      if (token.type === "list")
+        return (token as Tokens.List).items.flatMap((item) => [
+          ...(boxes(item.tokens.filter((t) => t.type !== "list")).length ? [item] : []),
+          ...items(item.tokens),
+        ]);
+      return "tokens" in token && token.tokens ? items(token.tokens) : [];
+    });
+  return items(lexer(source, MARKED)).map((item) => ({
+    label: item.text.split("\n")[0].replace(/^\[[ xX]\]\s+/, ""),
+    ticked: item.checked === true,
+  }));
+}

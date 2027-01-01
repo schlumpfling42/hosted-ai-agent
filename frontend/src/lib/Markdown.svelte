@@ -5,10 +5,18 @@
 <script lang="ts">
   import { lexer, type Token, type Tokens } from "marked";
   import CopyButton from "./CopyButton.svelte";
+  import { boxes, MARKED } from "./notes.ts";
 
   // While the text is still being written, new parts fade in and a cursor marks the end.
-  let { source, writing = false }: { source: string; writing?: boolean } = $props();
-  const tokens = $derived(lexer(source, { gfm: true, breaks: true }));
+  type Props = {
+    source: string;
+    writing?: boolean;
+    /** Lets people tick the boxes. Gets the number of the box, counted from 0. */
+    tick?: (index: number, ticked: boolean) => void;
+  };
+  let { source, writing = false, tick }: Props = $props();
+  const tokens = $derived(lexer(source, MARKED));
+  const order = $derived(new Map(tick ? boxes(tokens).map((box, i) => [box as Token, i]) : []));
 
   const ENTITIES: Record<string, string> = {
     amp: "&",
@@ -36,7 +44,12 @@
     {:else if token.type === "del"}<del>{@render inline(token.tokens ?? [])}</del>
     {:else if token.type === "codespan"}<code>{token.text}</code>
     {:else if token.type === "br"}<br />
-    {:else if token.type === "checkbox"}<input type="checkbox" checked={token.checked} disabled />
+    {:else if token.type === "checkbox"}<input
+        type="checkbox"
+        checked={token.checked}
+        disabled={!tick}
+        onchange={(event) => tick?.(order.get(token)!, event.currentTarget.checked)}
+      />
     {:else if (token.type === "link" || token.type === "image") && safe(token.href)}<a
         href={token.href}
         target="_blank"
@@ -56,7 +69,9 @@
 
 {#snippet blocks(tokens: Token[])}
   {#each tokens as token, i (i)}
-    {#if token.type === "paragraph"}
+    {#if token.type === "paragraph" && tick && token.tokens?.[0]?.type === "checkbox"}
+      <label>{@render inline(token.tokens)}</label>
+    {:else if token.type === "paragraph"}
       <p>{@render inline(token.tokens ?? [])}</p>
     {:else if token.type === "heading"}
       <svelte:element this={`h${Math.min(token.depth + 1, 4)}`}>
@@ -76,7 +91,14 @@
       {const list = $derived(token as Tokens.List)}
       <svelte:element this={list.ordered ? "ol" : "ul"} start={list.start || undefined}>
         {#each list.items as item, j (j)}
-          <li>{@render blocks(item.tokens)}</li>
+          {#if tick && item.tokens[0]?.type === "checkbox"}
+            <li>
+              <label>{@render inline(item.tokens.slice(0, 2))}</label>
+              {@render blocks(item.tokens.slice(2))}
+            </li>
+          {:else}
+            <li>{@render blocks(item.tokens)}</li>
+          {/if}
         {/each}
       </svelte:element>
     {:else if token.type === "table"}
@@ -184,6 +206,33 @@
   }
   li > :global(p) {
     margin: 0.3rem 0;
+  }
+  /* Something to tick off. The whole line can be pressed. */
+  li:has(> :global(:is(label, input, p > input))) {
+    list-style: none;
+  }
+  label {
+    display: block;
+    margin-left: -1.5rem;
+    padding: 0.45rem 0.3rem 0.45rem 2.3rem;
+    line-height: 1.45;
+    border-radius: 10px;
+    cursor: pointer;
+  }
+  label:hover {
+    background: color-mix(in srgb, var(--ink) 5%, transparent);
+  }
+  label input {
+    float: left;
+    width: 1.35rem;
+    height: 1.35rem;
+    margin: 0.05rem 0 0 -2rem;
+    accent-color: var(--accent);
+    cursor: pointer;
+  }
+  label:has(input:checked) {
+    color: var(--muted);
+    text-decoration: line-through;
   }
   blockquote {
     margin: 1rem 0;

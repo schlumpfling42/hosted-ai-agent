@@ -21,7 +21,8 @@
 
   const isChat = (url?: URL) => url?.pathname === at("/new") || url?.pathname.startsWith(at("/chat/"));
   const isStart = (url?: { pathname: string }) =>
-    ["/", "/quick", "/photo"].some((path) => url?.pathname === at(path));
+    ["/", "/quick", "/photo"].some((path) => url?.pathname === at(path)) ||
+    url?.pathname.startsWith(at("/note/"));
   onNavigate(({ from, to }) => {
     // Chats have their own transitions, and a quick prompt opens over the start page.
     if (!document.startViewTransition || prefersReducedMotion.current) return;
@@ -53,6 +54,7 @@
       app.loadChats().catch(() => {});
       app.loadSchedules().catch(() => {});
       app.loadNews().catch(() => {});
+      app.loadNotes().catch(() => {});
       if (app.history.some((e) => e.running)) app.loadHistory().catch(() => {});
     };
     const timer = setInterval(refresh, working ? 2500 : 30_000);

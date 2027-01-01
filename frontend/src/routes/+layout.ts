@@ -15,6 +15,7 @@ export async function load() {
       app.loadChats(),
       app.loadSchedules(),
       app.loadNews(),
+      app.loadNotes(),
     ]);
   } catch (error) {
     app.config = null;

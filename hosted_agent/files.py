@@ -77,6 +77,27 @@ class FileService:
             session.add(file)
         return file
 
+    async def replace_text(self, file: StoredFile, text: str) -> StoredFile:
+        """Give a text file new content. It keeps its id, name and links."""
+        data = text.encode()
+        if len(data) - file.size > self.max_user_bytes - await self.used(file.user_id):
+            raise FileTooLarge
+        for path in (self._text_path(file.id), self._path(file.id)):
+            temporary = self.directory / f".changed-{new_id()}"
+            try:
+                await asyncio.to_thread(temporary.write_bytes, data)
+                os.replace(temporary, path)
+            finally:
+                temporary.unlink(missing_ok=True)
+        async with self.db.session.begin() as session:
+            found = await session.get(StoredFile, file.id)
+            if found is None:  # Deleted just now, so don't leave its content behind.
+                self._path(file.id).unlink(missing_ok=True)
+                self._text_path(file.id).unlink(missing_ok=True)
+                return file
+            found.size = len(data)
+        return found
+
     async def used(self, user_id: str) -> int:
         async with self.db.session() as session:
             query = select(func.coalesce(func.sum(StoredFile.size), 0)).where(StoredFile.user_id == user_id)

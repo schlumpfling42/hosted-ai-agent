@@ -38,7 +38,8 @@ class CreateDocument(BaseModel):
     format: Literal["docx", "pdf", "md", "txt", "html", "csv"]
     content: str = Field(
         description="Markdown for docx and pdf (headings, lists, tables, bold, italic, code, links). "
-        "For the other formats, the exact file content."
+        "For the other formats, the exact file content. In md, start with a heading, and write each thing to "
+        "do as its own line “- [ ] text”, so that it can be ticked off."
     )
 
 
@@ -74,7 +75,12 @@ class DocumentsPlugin(Plugin):
         super().__init__(config)
         self.fonts = _register_fonts(config.get("font_dir", "/usr/share/fonts/truetype/dejavu"))
 
-    @tool("create_document", "Create a Word, PDF, Markdown, HTML, CSV or text file for the user to download.")
+    @tool(
+        "create_document",
+        "Create a file for the user. Use md for every checklist, to-do list, note, plan or summary: it opens "
+        "in this app, where the user ticks things off and edits it, and it can be downloaded too. Use docx, "
+        "pdf, html, csv or txt only if the user asks for that format or needs it for another program.",
+    )
     async def create_document(self, context: ToolContext, args: CreateDocument) -> ToolResult:
         if args.format == "docx":
             data = markdown_to_docx(args.content)

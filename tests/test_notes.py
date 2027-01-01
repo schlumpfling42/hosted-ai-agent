@@ -1,0 +1,81 @@
+from .fakes import call
+from .test_schedules import result, schedule
+
+LIST = (
+    "# Today\n\n- [ ] 9:00 **Dentist**\n- [x] Pay the bill\n  - [ ] Keep the [receipt](https://example.com)\n"
+)
+
+
+async def notes(agent) -> list[dict]:
+    return await agent.call("GET", "/api/notes")
+
+
+async def test_a_scheduled_checklist_opens_in_the_app(agent, model):
+    await schedule(agent, model, prompt="Create a checklist. Save it as a file I can download.")
+    model.replies = [[call("create_document", filename="list", format="md", content=LIST)], "It's ready."]
+    [task] = await agent.call("GET", "/api/schedules")
+    await agent.call("POST", f"/api/schedules/{task['id']}/run", 202)
+    await result(agent, outcome="done")
+    assert "ticks things off" in str(model.requests[-2]["messages"][-1])
+
+    [listed] = await notes(agent)
+    assert (listed["title"], listed["done"], listed["open"], listed["next"]) == (
+        "Today",
+        1,
+        2,
+        "9:00 Dentist",
+    )
+    path = f"/api/notes/{listed['id']}"
+    note = await agent.call("GET", path)
+    assert note["text"] == LIST
+
+    ticked = LIST.replace("[ ] 9:00", "[x] 9:00")
+    saved = await agent.call("PUT", path, json={"text": ticked, "version": note["version"]})
+    assert (saved["done"], saved["next"]) == (2, "Keep the receipt")
+    # Someone who still has the old version can't undo that.
+    await agent.call("PUT", path, 409, json={"text": "x", "version": note["version"]})
+    assert (await agent.call("GET", path))["text"] == ticked
+    assert (await agent.call("GET", f"/api/files/{note['id']}/content")).text == ticked
+    [file] = await agent.call("GET", "/api/files")
+    assert file["size"] == len(ticked)
+
+
+async def test_any_markdown_file_is_a_note(agent):
+    file = await agent.upload("my_ideas.md", b"```\n- [ ] only code\n```\r\n- plain")
+    await agent.upload("letter.txt", b"- [ ] no")
+    [note] = await notes(agent)
+    assert (note["id"], note["title"], note["open"], note["generated"]) == (file["id"], "my ideas", 0, False)
+    await agent.call("GET", "/api/notes/nope", 404)
+    await agent.call("DELETE", f"/api/files/{file['id']}", 204)
+    assert await notes(agent) == []
+
+
+async def test_the_agent_changes_a_note_from_another_chat(agent, model):
+    file = await agent.upload("groceries.md", b"# Groceries\n- [ ] Milk\n- [ ] Eggs\n")
+    id = file["id"]
+    model.replies = [
+        [call("list_notes")],
+        [call("read_note", note_id=id)],
+        [call("change_note", note_id=id, new_text="- [ ] Bread")],
+        [call("change_note", note_id=id, old_text="- [ ] Milk", new_text="- [x] Milk")],
+        [call("change_note", note_id=id, old_text="- [ ] ", new_text="")],
+        [call("change_note", note_id="nope", new_text="x")],
+        "Done.",
+    ]
+    events = await agent.ask(await agent.new_chat(), "Add bread, and I have the milk")
+    results = [e for e in events if e["type"] == "tool_end"]
+    assert [r["is_error"] for r in results] == [False, False, False, False, True, True]
+    assert id in results[0]["text"] and "Eggs" in results[1]["text"]
+    text = (await agent.call("GET", f"/api/notes/{id}"))["text"]
+    assert text == "# Groceries\n- [x] Milk\n- [ ] Eggs\n- [ ] Bread\n"
+
+
+async def test_notes_are_private_and_limited(make_agent):
+    async with make_agent(max_storage_mb_per_user=1) as agent:
+        file = await agent.upload("a.md", b"hi")
+        note = await agent.call("GET", f"/api/notes/{file['id']}")
+        assert await agent.app.state.notes.get("someone else", file["id"]) is None
+        await agent.upload("big.bin", b"x" * 999_000)
+        body = {"text": "x" * 2000, "version": note["version"]}
+        await agent.call("PUT", f"/api/notes/{file['id']}", 422, json=body)
+        assert (await agent.call("GET", f"/api/notes/{file['id']}"))["text"] == "hi"

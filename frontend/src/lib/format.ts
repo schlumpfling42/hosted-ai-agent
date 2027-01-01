@@ -78,6 +78,9 @@ const TOOLS: Record<string, [string, string, string]> = {
   list_scheduled_tasks: ["Looking through", "Looked through", "the scheduled tasks"],
   change_scheduled_task: ["Changing", "Changed", "a scheduled task"],
   delete_scheduled_task: ["Deleting", "Deleted", "a scheduled task"],
+  list_notes: ["Looking through", "Looked through", "the notes"],
+  read_note: ["Reading", "Read", "a note"],
+  change_note: ["Changing", "Changed", "a note"],
   list_files: ["Looking through", "Looked through", "the files"],
 };
 

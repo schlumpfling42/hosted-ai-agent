@@ -1,9 +1,11 @@
 <script lang="ts">
   import { slide } from "svelte/transition";
   import type { ToolCall, ToolResult } from "./api.ts";
+  import { at } from "./at.ts";
   import { describeTool, downloadUrl, duration, size } from "./format.ts";
   import Icon from "./Icon.svelte";
   import { quick } from "./motion.ts";
+  import { isNote } from "./notes.ts";
 
   type Props = { call: ToolCall; result?: ToolResult; from?: number; to?: number; running: boolean };
   let { call, result, from, to, running }: Props = $props();
@@ -36,11 +38,19 @@
   {#if result?.files?.length}
     <div class="files">
       {#each result.files as file (file.id)}
-        <a class="file" href={downloadUrl(file.id)} download={file.name}>
-          <span class="kind">{file.name.split(".").pop()?.slice(0, 4)}</span>
-          <span class="name">{file.name}<small>{size(file.size)}</small></span>
-          <Icon name="download" />
-        </a>
+        {#if isNote(file.name)}
+          <a class="file" href={at(`/note/${file.id}`)}>
+            <span class="kind"><Icon name="list" /></span>
+            <span class="name">{file.name}<small>Open</small></span>
+            <Icon name="chevron" />
+          </a>
+        {:else}
+          <a class="file" href={downloadUrl(file.id)} download={file.name}>
+            <span class="kind">{file.name.split(".").pop()?.slice(0, 4)}</span>
+            <span class="name">{file.name}<small>{size(file.size)}</small></span>
+            <Icon name="download" />
+          </a>
+        {/if}
       {/each}
     </div>
   {/if}

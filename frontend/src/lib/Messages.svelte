@@ -3,11 +3,13 @@
   import ActivityLine from "./ActivityLine.svelte";
   import { app } from "./app.svelte.ts";
   import Ask from "./Ask.svelte";
+  import { at } from "./at.ts";
   import type { Chat } from "./chat.svelte.ts";
   import CopyButton from "./CopyButton.svelte";
   import { downloadUrl, isImage } from "./format.ts";
   import Icon from "./Icon.svelte";
   import Markdown from "./Markdown.svelte";
+  import { isNote } from "./notes.ts";
   import { quick, rise } from "./motion.ts";
   import Thought from "./Thought.svelte";
   import ToolCall from "./ToolCall.svelte";
@@ -60,6 +62,11 @@
             {#each item.blocks as block, j (j)}
               {#if block.type === "file" && isImage(block.mime)}
                 <img src={downloadUrl(block.file_id)} alt={block.name} />
+              {:else if block.type === "file" && isNote(block.name)}
+                <a class="attached" href={at(`/note/${block.file_id}`)}>
+                  <Icon name="list" size={16} />
+                  {block.name}
+                </a>
               {:else if block.type === "file"}
                 <div class="attached"><Icon name="file" size={16} /> {block.name}</div>
               {:else if block.type === "text"}
