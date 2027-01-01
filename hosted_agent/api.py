@@ -2,12 +2,13 @@
 
 import json
 import logging
+from datetime import UTC
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import FileResponse, RedirectResponse, StreamingResponse
 from mcp.client.oauth import OAuthError, PreRegistrationRequiredError
-from pydantic import BaseModel, Field
+from pydantic import AwareDatetime, BaseModel, Field
 from sqlalchemy import delete, select, update
 
 from .accounts import SignInError
@@ -379,6 +380,13 @@ async def change_schedule(schedule_id: str, body: Change, request: Request, me: 
 async def run_schedule(schedule_id: str, request: Request, me: Me) -> dict[str, str]:
     schedule = await _schedule(request, me, schedule_id)
     return {"conversation_id": await request.app.state.schedules.run(schedule)}
+
+
+@router.delete("/schedules/{schedule_id}/results", status_code=204)
+async def clear_results(schedule_id: str, until: AwareDatetime, request: Request, me: Me) -> None:
+    """`until` is when the newest result that the person saw began, so that a newer one isn't lost."""
+    schedule = await _schedule(request, me, schedule_id)
+    await request.app.state.schedules.clear(schedule, until.astimezone(UTC))
 
 
 @router.delete("/schedules/{schedule_id}", status_code=204)
