@@ -130,6 +130,32 @@ async def test_reconnect_stop_and_one_run_at_a_time(agent, model):
     assert (await agent.ask(chat, "go on"))[-1]["status"] == "done"
 
 
+async def test_pressing_stop_twice(agent, model, monkeypatch):
+    model.hold.clear()
+    model.replies = ["half and half"]
+    chat = await agent.new_chat()
+    run = await agent.send(chat, "start")
+    runs = agent.app.state.runs
+    while "text" not in kinds(runs.runs[run].events):
+        await asyncio.sleep(0.01)
+    save, saving = runs.add_message, asyncio.Event()
+
+    async def slowly(*args, **kwargs):
+        saving.set()
+        await asyncio.sleep(0.2)
+        return await save(*args, **kwargs)
+
+    monkeypatch.setattr(runs, "add_message", slowly)
+    first = asyncio.create_task(agent.call("POST", f"/api/runs/{run}/stop", 204))
+    await saving.wait()
+    await agent.call("POST", f"/api/runs/{run}/stop", 204)
+    await first
+    assert not runs.active, "the second press must not interrupt the end of the run"
+    assert (await agent.events(run))[-1]["status"] == "stopped"
+    stored = await agent.call("GET", f"/api/conversations/{chat}")
+    assert stored["messages"][-1]["blocks"] == [{"type": "text", "text": "half a"}]
+
+
 async def test_stopping_during_a_tool_leaves_a_usable_chat(make_agent, model, tmp_path):
     (tmp_path / "plugins").mkdir()
     (tmp_path / "plugins" / "slow.py").write_text(

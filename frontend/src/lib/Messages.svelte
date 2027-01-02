@@ -95,7 +95,7 @@
               result={item.result}
               from={item.from}
               to={item.to}
-              running={chat.busy}
+              stopped={item.stopped}
             />
           {/if}
         {:else if item.kind === "notice"}

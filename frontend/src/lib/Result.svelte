@@ -66,7 +66,7 @@
   <AnswerText {chat} {answer} />
 {/if}
 {#each calls as { call, result } (call.id)}
-  {#if result?.files?.length}<ToolCall {call} {result} running={false} />{/if}
+  {#if result?.files?.length}<ToolCall {call} {result} />{/if}
 {/each}
 
 {#if !chat.busy}
@@ -83,7 +83,7 @@
 {#if calls.length}
   <details>
     <summary>What the agent did</summary>
-    {#each calls as { call, result } (call.id)}<ToolCall {call} {result} running={chat.busy} />{/each}
+    {#each calls as { call, result, stopped } (call.id)}<ToolCall {call} {result} {stopped} />{/each}
   </details>
 {/if}
 

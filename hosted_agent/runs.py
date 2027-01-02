@@ -227,7 +227,8 @@ class RunService:
 
     async def stop(self, run: Run) -> None:
         if run.task and not run.finished:
-            run.task.cancel()
+            if not run.task.cancelling():  # A second press would interrupt the saving of the answer.
+                run.task.cancel()
             await asyncio.wait([run.task], timeout=15)
 
     async def answer(self, run: Run, approval_id: str, decision: Literal["once", "always", "deny"]) -> bool:
