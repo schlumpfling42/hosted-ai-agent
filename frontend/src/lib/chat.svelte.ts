@@ -31,7 +31,7 @@ type Item =
   | { kind: "user"; blocks: Block[] }
   | Answer
   | ({ kind: "thought"; text: string } & Span)
-  | ({ kind: "call"; call: ToolCall; result?: ToolResult; approval?: Approval } & Span)
+  | ({ kind: "call"; call: ToolCall; result?: ToolResult; approval?: Approval; stopped?: boolean } & Span)
   | { kind: "notice"; text: string; signIn?: { id: string; label: string } }
   | { kind: "error"; text: string };
 
@@ -105,6 +105,7 @@ export class Chat {
         if (block.type === "tool_result") finishCall(items, block);
       }
     }
+    stopCalls(items);
     // Without an answer at the end, the note says why, such as an error that happened while nobody was looking.
     if (!this.quick && !run_id && note && messages.at(-1)?.role !== "assistant")
       items.push({ kind: "notice", text: note });
@@ -309,7 +310,7 @@ export class Chat {
     if (event.type === "tool_end") {
       finishCall(items, event, event.at);
       if (this.waiting) this.#act("idle", "Waiting for your answer", event.at);
-      else if (items.every((i) => i.kind !== "call" || i.result)) {
+      else if (items.every((i) => i.kind !== "call" || i.result || i.stopped)) {
         this.#act("thinking", "Looking at the result", event.at);
       }
     }
@@ -318,6 +319,7 @@ export class Chat {
       items.push({ kind: "notice", text: `${event.label} was left out. ${event.message}`, signIn });
     }
     if (event.type === "done") {
+      stopCalls(items);
       if (event.error) items.push({ kind: "error", text: event.error });
       if (event.status === "stopped") items.push({ kind: "notice", text: event.note ?? "Stopped." });
       this.close();
@@ -393,6 +395,11 @@ function finishCall(items: Item[], result: ToolResult, at?: number) {
   if (!item) return;
   item.result = result;
   item.to = at;
+}
+
+/** Nothing works on these any more: their run is over, and a later one doesn't go on with them. */
+function stopCalls(items: Item[]) {
+  for (const item of items) if (item.kind === "call" && !item.result) item.stopped = true;
 }
 
 // Chats that were opened before, so that going back to one is instant.

@@ -204,7 +204,7 @@
           {#if last?.kind === "error"}<p class="error">{last.text}</p>{/if}
         </div>
         {#each calls as { call, result } (call.id)}
-          {#if result?.files?.length}<ToolCall {call} {result} running={false} />{/if}
+          {#if result?.files?.length}<ToolCall {call} {result} />{/if}
         {/each}
         {#if over}
           {#if photo && last?.kind === "answer"}

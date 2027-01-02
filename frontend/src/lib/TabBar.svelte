@@ -8,6 +8,19 @@
 
   const open = $derived(page.state.menu);
 
+  /**
+   * Someone has just left a text box. The bar waits a moment before it comes back. Otherwise the press that did it, such
+   * as on Send, would miss, because the bar pushes the button away before the press counts.
+   */
+  let leaving = $state(false);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  function onfocusout({ target }: FocusEvent) {
+    if (!(target as Element).matches("input, textarea")) return;
+    leaving = true;
+    clearTimeout(timer);
+    timer = setTimeout(() => (leaving = false), 300);
+  }
+
   const here = $derived.by(() => {
     const path = page.url.pathname;
     if (path === at("/new") || path.startsWith(at("/chat/"))) return "chats";
@@ -19,7 +32,9 @@
     open === menu ? history.back() : goto(page.url.href, { state: { menu }, shallow: true, replace: !!open });
 </script>
 
-<nav aria-label="Shortcuts">
+<svelte:window {onfocusout} />
+
+<nav aria-label="Shortcuts" class={{ leaving }}>
   <a
     href={at("/")}
     class={{ on: shown === "home" }}
@@ -61,6 +76,7 @@
   }
   /* While someone types, the keyboard takes its place. */
   @media (max-width: 760px) and (max-height: 34rem) {
+    nav.leaving,
     :global(.app:has(:is(input, textarea):focus)) > nav {
       display: none;
     }

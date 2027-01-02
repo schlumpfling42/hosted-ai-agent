@@ -7,13 +7,13 @@
   import { quick } from "./motion.ts";
   import { isNote } from "./notes.ts";
 
-  type Props = { call: ToolCall; result?: ToolResult; from?: number; to?: number; running: boolean };
-  let { call, result, from, to, running }: Props = $props();
+  type Props = { call: ToolCall; result?: ToolResult; from?: number; to?: number; stopped?: boolean };
+  let { call, result, from, to, stopped }: Props = $props();
   let open = $state(false);
   const status = $derived.by(() => {
     if (result?.denied) return "denied";
     if (result) return result.is_error ? "failed" : "done";
-    return running ? "running" : "open";
+    return stopped ? "stopped" : "running";
   });
   const seconds = $derived(from && to ? to - from : 0);
 </script>
@@ -22,11 +22,12 @@
   <button class="ghost line" aria-expanded={open} onclick={() => (open = !open)}>
     <span class={["status", status]}>
       {#if status === "done"}<Icon name="check" size={13} />{/if}
-      {#if status === "failed" || status === "denied"}<Icon name="close" size={13} />{/if}
+      {#if ["failed", "denied", "stopped"].includes(status)}<Icon name="close" size={13} />{/if}
     </span>
     {describeTool(call.name, call.input, status === "done")}
     {#if status === "failed"}<span class="error">didn't work</span>{/if}
     {#if status === "denied"}<span>not allowed</span>{/if}
+    {#if status === "stopped"}<span>stopped</span>{/if}
     {#if seconds >= 1 && status !== "denied"}<span class="time">{duration(seconds)}</span>{/if}
   </button>
   {#if open}
@@ -76,7 +77,8 @@
     color: var(--bad);
     background: color-mix(in srgb, var(--bad) 16%, transparent);
   }
-  .denied {
+  .denied,
+  .stopped {
     color: var(--muted);
     background: var(--sunken);
   }
